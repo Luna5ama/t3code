@@ -25,6 +25,8 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "share-guest"
   | "move-workspace"
+  | "nest-under"
+  | `nest-under:${string}`
   | "detach-parent"
   | "continue-elsewhere"
   | "copy"
@@ -133,6 +135,8 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** Nested under a parent thread as a child session. */
   readonly isChildSession?: boolean;
+  /** Threads this one can be nested under, keyed by sidebar row key. */
+  readonly nestUnderCandidates?: ReadonlyArray<{ readonly key: string; readonly label: string }>;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
 }
@@ -264,6 +268,19 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Move to project…")),
             icon: "folder",
             disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.canOperate && state.nestUnderCandidates && state.nestUnderCandidates.length > 0
+      ? [
+          {
+            id: "nest-under" as const,
+            label: resolve(msg("Nest under session")),
+            icon: "folder-tree",
+            children: state.nestUnderCandidates.map((candidate) => ({
+              id: `nest-under:${candidate.key}` as const,
+              label: candidate.label,
+            })),
           },
         ]
       : []),

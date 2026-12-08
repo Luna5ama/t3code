@@ -298,6 +298,7 @@ import {
   buildChildSessionTree,
   childSessionAncestors,
   childSessionDescendants,
+  childSessionParentCandidates,
   withOpenChildSessions,
 } from "./sidebar/childSessions";
 import {
@@ -381,6 +382,7 @@ const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const CHILD_SESSIONS_OPEN_KEY = "t3code:sidebar:child-sessions-open";
+const NEST_UNDER_CANDIDATE_LIMIT = 15;
 const childSessionsOpenSchema = Schema.Array(Schema.String);
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -2962,6 +2964,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
               isChildSession: childTree.parentByChild.has(threadKey),
+              nestUnderCandidates: childSessionParentCandidates(
+                childTree,
+                threadKey,
+                threadShellKey,
+                NEST_UNDER_CANDIDATE_LIMIT,
+              ).map((candidate) => ({ key: threadShellKey(candidate), label: candidate.title })),
               canMoveWorkspace:
                 thread.lineage.relationshipToParent !== "subagent" &&
                 threadCanStartHandoff(thread.handoff) &&
@@ -3001,6 +3009,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   thread.environmentId,
                 );
           if (preset) attemptSnooze(threadRef, preset);
+          return;
+        }
+        if (clicked.value.startsWith("nest-under:")) {
+          const parent = childTree.threadByKey.get(clicked.value.slice("nest-under:".length));
+          if (parent === undefined) return;
+          const currentParent = parseScopedThreadKey(childSessionParents.get(threadKey) ?? "");
+          if (currentParent !== null) {
+            const result = await setThreadTag({
+              environmentId: threadRef.environmentId,
+              input: {
+                threadId: threadRef.threadId,
+                tag: childSessionParentTag(currentParent.threadId),
+                tagged: false,
+              },
+            });
+            if (result._tag === "Failure") return;
+          }
+          void setThreadTag({
+            environmentId: threadRef.environmentId,
+            input: {
+              threadId: threadRef.threadId,
+              tag: childSessionParentTag(parent.id),
+              tagged: true,
+            },
+          });
           return;
         }
         switch (clicked.value) {
@@ -3794,8 +3827,62 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ? "card"
                           : "slim";
                       const Row = childOf === undefined ? SortableThreadRow : ChildSessionThreadRow;
-                      const row = (
+                      const children = childTree.childrenByParent.get(threadKey);
+                      let subtree: ReactNode;
+                      if (children !== undefined) {
+                        const open = isChildListOpen(threadKey);
+                        const working = childSessionDescendants(
+                          childTree,
+                          threadKey,
+                          threadShellKey,
+                        ).filter(isThreadWorking).length;
+                        subtree = (
+                          <>
+                            <button
+                              type="button"
+                              data-sidebar-row={`${threadKey}:children`}
+                              data-sidebar-parent={childOf ?? folderRow}
+                              aria-expanded={open}
+                              disabled={childListPinnedOpen(threadKey)}
+                              onClick={() => toggleChildList(threadKey)}
+                              className={cn(REVEAL_ROW_CLASS_NAME, "ps-1")}
+                            >
+                              <ChevronDownIcon
+                                aria-hidden
+                                className={cn("size-4 shrink-0", !open && "-rotate-90")}
+                              />
+                              {working > 0
+                                ? gt`${plural(
+                                    { count: children.length },
+                                    {
+                                      one: part`${{ count: children.length }} child session · ${{ working }} working`,
+                                      other: part`${{ count: children.length }} child sessions · ${{ working }} working`,
+                                    },
+                                  )}`
+                                : gt`${plural(
+                                    { count: children.length },
+                                    {
+                                      one: part`${{ count: children.length }} child session`,
+                                      other: part`${{ count: children.length }} child sessions`,
+                                    },
+                                  )}`}
+                            </button>
+                            {open ? (
+                              <ul
+                                role="presentation"
+                                className="ms-5 flex flex-col gap-px border-s border-border/60 ps-1"
+                              >
+                                {children.map((child) =>
+                                  renderThreadRow(child, section, folderRow, threadKey),
+                                )}
+                              </ul>
+                            ) : null}
+                          </>
+                        );
+                      }
+                      return (
                         <Row
+                          subtree={subtree}
                           key={threadKey}
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
@@ -3889,59 +3976,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onFileDropThreads={handleThreadFileDrop}
                         />
                       );
-                      const children = childTree.childrenByParent.get(threadKey);
-                      if (children === undefined) return row;
-                      const open = isChildListOpen(threadKey);
-                      const descendants = childSessionDescendants(
-                        childTree,
-                        threadKey,
-                        threadShellKey,
-                      );
-                      const working = descendants.filter(isThreadWorking).length;
-                      return [
-                        row,
-                        <li key={`${threadKey}:children`} className="list-none">
-                          <button
-                            type="button"
-                            data-sidebar-row={`${threadKey}:children`}
-                            data-sidebar-parent={childOf ?? folderRow}
-                            aria-expanded={open}
-                            disabled={childListPinnedOpen(threadKey)}
-                            onClick={() => toggleChildList(threadKey)}
-                            className={cn(REVEAL_ROW_CLASS_NAME, "ps-1")}
-                          >
-                            <ChevronDownIcon
-                              aria-hidden
-                              className={cn("size-4 shrink-0", !open && "-rotate-90")}
-                            />
-                            {working > 0
-                              ? gt`${plural(
-                                  { count: children.length },
-                                  {
-                                    one: part`${{ count: children.length }} child session · ${{ working }} working`,
-                                    other: part`${{ count: children.length }} child sessions · ${{ working }} working`,
-                                  },
-                                )}`
-                              : gt`${plural(
-                                  { count: children.length },
-                                  {
-                                    one: part`${{ count: children.length }} child session`,
-                                    other: part`${{ count: children.length }} child sessions`,
-                                  },
-                                )}`}
-                          </button>
-                          {open ? (
-                            <ul
-                              role="presentation"
-                              className="ms-5 flex flex-col gap-px border-s border-border/60 ps-1"
-                            >
-                              {children.map((child) =>
-                                renderThreadRow(child, section, folderRow, threadKey),
-                              )}
-                            </ul>
-                          ) : null}
-                        </li>,
-                      ];
                     };
                     const from = isContextDrag ? null : (dragState?.activeSection ?? null);
                     const items: ReactNode[] = [

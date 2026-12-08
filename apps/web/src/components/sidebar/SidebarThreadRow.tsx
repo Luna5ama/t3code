@@ -690,6 +690,8 @@ type SidebarThreadRowProps = {
   multiplePullRequestsSupported: boolean;
   isPinned: boolean;
   sortable?: SortableThreadRowBag | undefined;
+  /** Child sessions, drawn inside this row's item so a drag carries them with it. */
+  subtree?: ReactNode;
   dropVerb: SidebarDropVerb | null;
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
@@ -1188,6 +1190,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.sortable?.isDragging &&
       "bg-sidebar bg-linear-to-b from-sidebar-row-active to-sidebar-row-active text-sidebar-foreground opacity-100 shadow-lg",
   );
+  // Opaque so a dragged parent covers the rows it passes; drags start on the row, not its children.
+  const subtree =
+    props.subtree == null ? null : (
+      <div className="bg-sidebar" onPointerDown={(event) => event.stopPropagation()}>
+        {props.subtree}
+      </div>
+    );
   const sortable = props.sortable;
   const sortableRootProps = sortable
     ? {
@@ -1999,6 +2008,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </div>
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {subtree}
       </li>
     );
   }
@@ -2188,6 +2198,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {subtree}
     </li>
   );
 });

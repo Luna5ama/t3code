@@ -23123,5 +23123,6 @@
       { "one": [["count"], " child session"], "other": [["count"], " child sessions"] }
     ]
   ],
-  "e48f7f05bc57b164": "Detach from parent session"
+  "e48f7f05bc57b164": "Detach from parent session",
+  "fa0af0f95c76bd1c": "Nest under session"
 }

@@ -6,11 +6,10 @@ export interface ChildSessionTree<T> {
   readonly threadByKey: ReadonlyMap<string, T>;
 }
 
-const EMPTY_TREE: ChildSessionTree<never> = {
-  nestedKeys: new Set(),
-  childrenByParent: new Map(),
-  parentByChild: new Map(),
-  threadByKey: new Map<string, never>(),
+const EMPTY_TREE = {
+  nestedKeys: new Set<string>(),
+  childrenByParent: new Map<string, never[]>(),
+  parentByChild: new Map<string, string>(),
 };
 
 /**
@@ -22,8 +21,9 @@ export function buildChildSessionTree<T extends { readonly updatedAt: string }>(
   parents: ReadonlyMap<string, string>,
   keyOf: (thread: T) => string,
 ): ChildSessionTree<T> {
-  if (parents.size === 0) return EMPTY_TREE;
   const byKey = new Map(threads.map((thread) => [keyOf(thread), thread] as const));
+  const empty = { ...EMPTY_TREE, threadByKey: byKey };
+  if (parents.size === 0) return empty;
   const parentByChild = new Map<string, string>();
   for (const key of byKey.keys()) {
     const parent = parents.get(key);
@@ -38,7 +38,7 @@ export function buildChildSessionTree<T extends { readonly updatedAt: string }>(
     return false;
   });
   for (const key of inCycle) parentByChild.delete(key);
-  if (parentByChild.size === 0) return EMPTY_TREE;
+  if (parentByChild.size === 0) return empty;
   const childrenByParent = new Map<string, T[]>();
   for (const [child, parent] of parentByChild) {
     const list = childrenByParent.get(parent) ?? [];
@@ -87,6 +87,36 @@ export function withOpenChildSessions<T>(
   };
   for (const thread of list) visit(thread);
   return out;
+}
+
+/**
+ * Threads `key` can be nested under: listed, same project, and neither its current parent nor
+ * itself or anything under it. Threads that already lead child sessions come first, then recent.
+ */
+export function childSessionParentCandidates<
+  T extends {
+    readonly updatedAt: string;
+    readonly environmentId: string;
+    readonly projectId: string;
+  },
+>(tree: ChildSessionTree<T>, key: string, keyOf: (thread: T) => string, limit: number): T[] {
+  const self = tree.threadByKey.get(key);
+  if (self === undefined) return [];
+  const blocked = new Set([key, ...childSessionDescendants(tree, key, keyOf).map(keyOf)]);
+  const currentParent = tree.parentByChild.get(key);
+  if (currentParent !== undefined) blocked.add(currentParent);
+  const leads = (thread: T) => (tree.childrenByParent.has(keyOf(thread)) ? 1 : 0);
+  return [...tree.threadByKey.values()]
+    .filter(
+      (thread) =>
+        !blocked.has(keyOf(thread)) &&
+        thread.environmentId === self.environmentId &&
+        thread.projectId === self.projectId,
+    )
+    .sort(
+      (left, right) => leads(right) - leads(left) || right.updatedAt.localeCompare(left.updatedAt),
+    )
+    .slice(0, limit);
 }
 
 /** Every thread nested at any depth under `parentKey`. */

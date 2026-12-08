@@ -4,6 +4,7 @@ import {
   buildChildSessionTree,
   childSessionAncestors,
   childSessionDescendants,
+  childSessionParentCandidates,
   withOpenChildSessions,
 } from "./childSessions";
 
@@ -71,5 +72,45 @@ describe("buildChildSessionTree", () => {
       "other",
     ]);
     expect(childSessionDescendants(tree, "lead", keyOf).map(keyOf)).toEqual(["worker", "helper"]);
+  });
+
+  it("offers parents in the same project, leads first, never the thread's own subtree", () => {
+    const row = (key: string, updatedAt: string, projectId = "p") => ({
+      key,
+      updatedAt,
+      environmentId: "env",
+      projectId,
+    });
+    const rows = [
+      row("lead", "2026-01-01T00:00:00.000Z"),
+      row("worker", "2026-01-02T00:00:00.000Z"),
+      row("helper", "2026-01-03T00:00:00.000Z"),
+      row("recent", "2026-01-05T00:00:00.000Z"),
+      row("older", "2026-01-04T00:00:00.000Z"),
+      row("elsewhere", "2026-01-06T00:00:00.000Z", "q"),
+    ];
+    const tree = buildChildSessionTree(
+      rows,
+      new Map([
+        ["worker", "lead"],
+        ["helper", "worker"],
+      ]),
+      keyOf,
+    );
+    expect(childSessionParentCandidates(tree, "recent", keyOf, 10).map(keyOf)).toEqual([
+      "worker",
+      "lead",
+      "older",
+      "helper",
+    ]);
+    expect(childSessionParentCandidates(tree, "worker", keyOf, 10).map(keyOf)).toEqual([
+      "recent",
+      "older",
+    ]);
+    const flat = buildChildSessionTree(rows, new Map(), keyOf);
+    expect(childSessionParentCandidates(flat, "recent", keyOf, 2).map(keyOf)).toEqual([
+      "older",
+      "helper",
+    ]);
   });
 });
