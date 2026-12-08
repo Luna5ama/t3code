@@ -4038,7 +4038,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             optimisticDrop !== null
                           }
                           thread={thread}
-                          variant={childOf === undefined ? rowVariant : "slim"}
+                          variant={rowVariant}
                           layout={rowLayout}
                           navigationParent={
                             (childOf === undefined ? undefined : `${childOf}:children`) ??
