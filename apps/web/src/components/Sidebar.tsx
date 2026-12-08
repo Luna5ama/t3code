@@ -4010,7 +4010,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               <ul
                                 role="presentation"
                                 data-child-list={threadKey}
-                                className="ms-5 flex flex-col gap-px border-s border-border/60 ps-1"
+                                className="ms-[11.5px] flex flex-col gap-px border-s border-border/60 ps-3"
                               >
                                 {children.flatMap((child) => {
                                   const row = renderThreadRow(child, section, folderRow, threadKey);
