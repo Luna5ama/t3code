@@ -89,30 +89,37 @@ export function withOpenChildSessions<T>(
   return out;
 }
 
-/**
- * Threads `key` can be nested under: listed, same project, and neither its current parent nor
- * itself or anything under it. Threads that already lead child sessions come first, then recent.
- */
-export function childSessionParentCandidates<
-  T extends {
-    readonly updatedAt: string;
-    readonly environmentId: string;
-    readonly projectId: string;
-  },
->(tree: ChildSessionTree<T>, key: string, keyOf: (thread: T) => string, limit: number): T[] {
+type NestableThread = {
+  readonly updatedAt: string;
+  readonly environmentId: string;
+  readonly projectId: string;
+};
+
+/** A listed thread in the same project that is not `key`, its current parent, or under it. */
+export function canNestChildSession<T extends NestableThread>(
+  tree: ChildSessionTree<T>,
+  key: string,
+  parentKey: string,
+): boolean {
   const self = tree.threadByKey.get(key);
-  if (self === undefined) return [];
-  const blocked = new Set([key, ...childSessionDescendants(tree, key, keyOf).map(keyOf)]);
-  const currentParent = tree.parentByChild.get(key);
-  if (currentParent !== undefined) blocked.add(currentParent);
+  const parent = tree.threadByKey.get(parentKey);
+  if (self === undefined || parent === undefined) return false;
+  if (parentKey === key || tree.parentByChild.get(key) === parentKey) return false;
+  if (parent.environmentId !== self.environmentId || parent.projectId !== self.projectId)
+    return false;
+  return childSessionAncestors(tree, parentKey).has(key) === false;
+}
+
+/** Threads `key` can be nested under. Threads that already lead child sessions come first, then recent. */
+export function childSessionParentCandidates<T extends NestableThread>(
+  tree: ChildSessionTree<T>,
+  key: string,
+  keyOf: (thread: T) => string,
+  limit: number,
+): T[] {
   const leads = (thread: T) => (tree.childrenByParent.has(keyOf(thread)) ? 1 : 0);
   return [...tree.threadByKey.values()]
-    .filter(
-      (thread) =>
-        !blocked.has(keyOf(thread)) &&
-        thread.environmentId === self.environmentId &&
-        thread.projectId === self.projectId,
-    )
+    .filter((thread) => canNestChildSession(tree, key, keyOf(thread)))
     .sort(
       (left, right) => leads(right) - leads(left) || right.updatedAt.localeCompare(left.updatedAt),
     )

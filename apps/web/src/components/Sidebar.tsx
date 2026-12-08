@@ -22,6 +22,7 @@ import {
   useSensors,
   type AutoScrollOptions,
   type DragEndEvent,
+  type DragMoveEvent,
   type DragOverEvent,
   type DragStartEvent,
   type Modifier,
@@ -298,6 +299,7 @@ import {
   buildChildSessionTree,
   childSessionAncestors,
   childSessionDescendants,
+  canNestChildSession,
   childSessionParentCandidates,
   withOpenChildSessions,
 } from "./sidebar/childSessions";
@@ -383,6 +385,8 @@ const REVEAL_ROW_CLASS_NAME =
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const CHILD_SESSIONS_OPEN_KEY = "t3code:sidebar:child-sessions-open";
 const NEST_UNDER_CANDIDATE_LIMIT = 15;
+// Pulling a dragged row this far right nests it under the row it is over.
+const NEST_DRAG_OFFSET_PX = 40;
 const childSessionsOpenSchema = Schema.Array(Schema.String);
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -1138,7 +1142,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly activationY: number | null;
     readonly targetSection: SidebarSection | null;
     readonly contextDrag: boolean;
+    /** The row a drag pulled to the right would nest the dragged thread under. */
+    readonly nestUnder: string | null;
   } | null>(null);
+  // Drag end reads this, not state: the sensor's finish clears the drag state in the same tick.
+  const nestUnderRef = useRef<string | null>(null);
+  // The vertical-axis modifier zeroes dnd-kit's x delta, so the pull is read from the pointer.
+  const dragPointerXRef = useRef<{ start: number; current: number } | null>(null);
+  const dragOverIdRef = useRef<string | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
   const dragScrollRef = useRef<{
@@ -1940,6 +1951,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
+    dragPointerXRef.current = null;
+    dragOverIdRef.current = null;
     const scroll = dragScrollRef.current;
     dragScrollRef.current = null;
     endThreadContextDrag();
@@ -1976,7 +1989,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scroll.outside = true;
     if (scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
   };
+  // Runs on every pointer move: the axis lock means a sideways pull fires no dnd-kit move event.
+  // Stable so the pointer sensor's options keep their identity across renders.
+  const updateNestTarget = useStableCallback(() => {
+    const activeKey = contextDragKeyRef.current;
+    const overId = dragOverIdRef.current;
+    const pointer = dragPointerXRef.current;
+    const nestUnder =
+      activeKey !== null &&
+      overId !== null &&
+      pointer !== null &&
+      pointer.current - pointer.start >= NEST_DRAG_OFFSET_PX &&
+      canNestChildSession(childTree, activeKey, overId)
+        ? overId
+        : null;
+    if (nestUnderRef.current === nestUnder) return;
+    nestUnderRef.current = nestUnder;
+    setDragState((current) =>
+      current === null || current.activeKey !== activeKey ? current : { ...current, nestUnder },
+    );
+  });
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
+    if (dragPointerXRef.current !== null) {
+      dragPointerXRef.current.current = point.x;
+      updateNestTarget();
+    }
     // Search results cannot reorder, so their context preview starts inside the list.
     const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
     setDragState((current) =>
@@ -2155,11 +2192,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     } else {
       dragLabelOffsetRef.current = 0;
     }
+    nestUnderRef.current = null;
+    const startX =
+      event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientX : null;
+    dragPointerXRef.current = startX === null ? null : { start: startX, current: startX };
     setDragState({
       activeKey,
       activeSection,
       targetSection: activeSection,
       contextDrag: false,
+      nestUnder: null,
       occurredAt: new Date().toISOString(),
       activationY:
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
@@ -2349,9 +2391,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       },
     );
   })();
+  const handleThreadDragMove = (event: DragMoveEvent) => {
+    const overId = event.collisions?.[0]?.id ?? event.over?.id;
+    dragOverIdRef.current = overId === undefined ? null : String(overId);
+    updateNestTarget();
+  };
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    if (projectFolders !== null) return;
     const activeKey = String(event.active.id);
+    const nestUnder = nestUnderRef.current;
+    nestUnderRef.current = null;
+    if (nestUnder !== null) {
+      const thread = threadByKey.get(activeKey);
+      if (thread !== undefined && checkThreadOperations([thread])) {
+        void nestThreadUnder(scopeThreadRef(thread.environmentId, thread.id), nestUnder);
+      }
+      return;
+    }
+    if (projectFolders !== null) return;
     const activeSection = sectionByThreadKey.get(activeKey);
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
@@ -2884,6 +2940,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const nestThreadUnder = async (threadRef: ScopedThreadRef, parentKey: string) => {
+    const parent = childTree.threadByKey.get(parentKey);
+    if (parent === undefined) return;
+    const currentParent = parseScopedThreadKey(
+      childSessionParents.get(scopedThreadKey(threadRef)) ?? "",
+    );
+    if (currentParent !== null) {
+      const result = await setThreadTag({
+        environmentId: threadRef.environmentId,
+        input: {
+          threadId: threadRef.threadId,
+          tag: childSessionParentTag(currentParent.threadId),
+          tagged: false,
+        },
+      });
+      if (result._tag === "Failure") return;
+    }
+    await setThreadTag({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, tag: childSessionParentTag(parent.id), tagged: true },
+    });
+  };
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -3012,28 +3090,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         if (clicked.value.startsWith("nest-under:")) {
-          const parent = childTree.threadByKey.get(clicked.value.slice("nest-under:".length));
-          if (parent === undefined) return;
-          const currentParent = parseScopedThreadKey(childSessionParents.get(threadKey) ?? "");
-          if (currentParent !== null) {
-            const result = await setThreadTag({
-              environmentId: threadRef.environmentId,
-              input: {
-                threadId: threadRef.threadId,
-                tag: childSessionParentTag(currentParent.threadId),
-                tagged: false,
-              },
-            });
-            if (result._tag === "Failure") return;
-          }
-          void setThreadTag({
-            environmentId: threadRef.environmentId,
-            input: {
-              threadId: threadRef.threadId,
-              tag: childSessionParentTag(parent.id),
-              tagged: true,
-            },
-          });
+          await nestThreadUnder(threadRef, clicked.value.slice("nest-under:".length));
           return;
         }
         switch (clicked.value) {
@@ -3787,6 +3844,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               modifiers={dndModifiers}
               onDragStart={handleThreadDragStart}
               onDragOver={handleThreadDragOver}
+              onDragMove={handleThreadDragMove}
               onDragEnd={handleThreadDragEnd}
             >
               <SortableContext items={sortableIds} strategy={sidebarSortingStrategy}>
@@ -3915,9 +3973,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           isPinned={thread.pinnedAt != null}
                           dropVerb={
                             dragState?.activeKey === threadKey
-                              ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
+                              ? dragState.nestUnder !== null
+                                ? "nest"
+                                : resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
                               : null
                           }
+                          isNestTarget={dragState?.nestUnder === threadKey}
                           dragOverPinned={
                             dragState?.activeKey === threadKey && dragTargetSection === "pinned"
                           }

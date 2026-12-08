@@ -42,6 +42,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
+  CornerDownRightIcon,
   ArrowRightLeftIcon,
   BotIcon,
   CheckIcon,
@@ -657,6 +658,12 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
       <T>Wake</T>
     </>
   ),
+  nest: (
+    <>
+      <CornerDownRightIcon aria-hidden className="size-3" />
+      <T>Nest</T>
+    </>
+  ),
 };
 
 const TOP_STATUS_ICONS = {
@@ -693,6 +700,8 @@ type SidebarThreadRowProps = {
   /** Child sessions, drawn inside this row's item so a drag carries them with it. */
   subtree?: ReactNode;
   dropVerb: SidebarDropVerb | null;
+  /** The row a drag would nest the dragged thread under. */
+  isNestTarget?: boolean;
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
@@ -1185,15 +1194,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     shouldRecede &&
       (status === "preparing" || status === "working") &&
       "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
-    isFileDragOver && "ring-1 ring-inset ring-primary/70",
+    (isFileDragOver || props.isNestTarget) && "ring-1 ring-inset ring-primary/70",
     isFileDragOver && !props.isActive && !isSelected && "bg-sidebar-row-hover",
     props.sortable?.isDragging &&
       "bg-sidebar bg-linear-to-b from-sidebar-row-active to-sidebar-row-active text-sidebar-foreground opacity-100 shadow-lg",
   );
-  // Opaque so a dragged parent covers the rows it passes; drags start on the row, not its children.
+  // Opaque only while dragged, to cover the rows it passes; drags start on the row, not its children.
   const subtree =
     props.subtree == null ? null : (
-      <div className="bg-sidebar" onPointerDown={(event) => event.stopPropagation()}>
+      <div
+        className={cn(props.sortable?.isDragging && "bg-sidebar")}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
         {props.subtree}
       </div>
     );
