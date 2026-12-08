@@ -149,6 +149,10 @@ export function useDelegatedUnderParent(): ReadonlySet<string> {
   return useAtomValue(environmentThreadShells.delegatedUnderParentAtom);
 }
 
+export function useChildSessionParents(): ReadonlyMap<string, string> {
+  return useAtomValue(environmentThreadShells.childSessionParentsAtom);
+}
+
 export function useThreadShellsForProjectRefs(
   refs: ReadonlyArray<ScopedProjectRef>,
 ): ReadonlyArray<EnvironmentThreadShell> {

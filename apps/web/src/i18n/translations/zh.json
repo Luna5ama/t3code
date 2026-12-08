@@ -21472,5 +21472,19 @@
   "b04d07a7e53f477b": "用于转写你的听写内容的 OpenRouter 模型。",
   "e7099a2abf7a2773": "tts 文字转语音 朗读 语音 播放 Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["正在监视拉取请求 ", ["references"]],
-  "8aa9ad39cfb09049": "中继正在限制来自此环境的智能体活动更新。"
+  "8aa9ad39cfb09049": "中继正在限制来自此环境的智能体活动更新。",
+  "565a432e8650a0ca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " 个子会话 · ", ["working"], " 个运行中"],
+        "other": [["count"], " 个子会话 · ", ["working"], " 个运行中"]
+      }
+    ]
+  ],
+  "86297015edca4229": [
+    ["count", "plural", { "one": [["count"], " 个子会话"], "other": [["count"], " 个子会话"] }]
+  ],
+  "e48f7f05bc57b164": "脱离父会话"
 }

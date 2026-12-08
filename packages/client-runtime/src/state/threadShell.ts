@@ -11,6 +11,7 @@ import type {
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
+  readChildSessionParentId,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -22,6 +23,7 @@ import { delegatedChildIsWorking, presentThreadShell, threadRuntimeIsActive } fr
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import { scopedThreadKey } from "../environment/scoped.ts";
 import {
   arrayElementsEqual,
   parseProjectRefCollectionKey,
@@ -926,6 +928,33 @@ export function createEnvironmentThreadShellAtoms(input: {
     return next;
   }).pipe(Atom.withLabel("environment-delegated-under-parent"));
 
+  // Child sessions: a reserved tag names the parent; it nests only under an unarchived parent.
+  let previousChildSessionParents: ReadonlyMap<string, string> = new Map();
+  const childSessionParentsAtom = Atom.make((get) => {
+    const next = new Map<string, string>();
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      const index = get(environmentThreadIndexAtom(environmentId));
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        const parentId = readChildSessionParentId(thread.tags);
+        if (parentId === null || parentId === thread.id) continue;
+        if (index.get(parentId)?.archivedAt !== null) continue;
+        // Sidebar rows key threads by scoped key, not the entity key.
+        next.set(
+          scopedThreadKey({ environmentId, threadId: thread.id }),
+          scopedThreadKey({ environmentId, threadId: parentId }),
+        );
+      }
+    }
+    if (
+      next.size === previousChildSessionParents.size &&
+      [...next].every(([child, parent]) => previousChildSessionParents.get(child) === parent)
+    ) {
+      return previousChildSessionParents;
+    }
+    previousChildSessionParents = next;
+    return next;
+  }).pipe(Atom.withLabel("environment-child-session-parents"));
+
   // Lists that arrange threads read navigationThreadShellsAtom; search paths read
   // liveNavigationThreadShellsAtom so open recency stays current while searching.
   let previousLiveNavigationShells: ReadonlyArray<EnvironmentThreadShell> = [];
@@ -1001,6 +1030,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     liveNavigationThreadShellsAtom,
     navigationThreadShellsAtom,
     delegatedUnderParentAtom,
+    childSessionParentsAtom,
     pendingSubagentRequestsAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),

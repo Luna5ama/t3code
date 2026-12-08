@@ -533,6 +533,83 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
   ),
 );
 
+it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it", () => {
+  const tagsById = new Map<string, ReadonlyArray<string>>([
+    ["child", ["t3:p=old"]],
+    ["parent", []],
+    ["grandchild", ["t3:p=child"]],
+  ]);
+  const tagged: Array<{ readonly tag: string; readonly tagged: boolean }> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_set_parent", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const nested = yield* call({ threadId: "child", parentThreadId: "parent" });
+    expect(nested.isError).toBe(false);
+    expect(tagged).toEqual([
+      { tag: "t3:p=old", tagged: false },
+      { tag: "t3:p=parent", tagged: true },
+    ]);
+
+    tagged.length = 0;
+    const cycle = yield* call({ threadId: "child", parentThreadId: "grandchild" });
+    expect(declaredFailure(cycle)).toMatchObject({ code: "invalid_request" });
+    const self = yield* call({ threadId: "child", parentThreadId: "child" });
+    expect(declaredFailure(self)).toMatchObject({ code: "invalid_request" });
+    const missing = yield* call({ threadId: "child", parentThreadId: "missing" });
+    expect(declaredFailure(missing)).toMatchObject({ code: "thread_not_found" });
+    expect(tagged).toEqual([]);
+
+    const detached = yield* call({ threadId: "child", parentThreadId: null });
+    expect(detached.isError).toBe(false);
+    expect(tagged).toEqual([{ tag: "t3:p=old", tagged: false }]);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed(
+                tagsById.has(id)
+                  ? {
+                      ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
+                      tags: tagsById.get(id),
+                    }
+                  : null,
+              ),
+            getProjectThreadRecords: (ref) =>
+              Effect.succeed({
+                thread: {
+                  id: ref.threadId,
+                  projectId: ref.projectId,
+                  runtimeMode: "auto",
+                  interactionMode: "default",
+                  deletedAt: null,
+                  tags: tagsById.get(ref.threadId),
+                },
+              } as never),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "thread.tag.set") {
+                  tagged.push({ tag: command.tag, tagged: command.tagged });
+                }
+                return { sequence: 9, storedEvents: [] } as never;
+              }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("a read-only client reads threads and is refused every write before it runs", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

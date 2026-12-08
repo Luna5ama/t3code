@@ -6,6 +6,9 @@ import {
   type RunId,
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
+  childSessionParentTag,
+  childSessionParentTags,
+  readChildSessionParentId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
@@ -413,6 +416,70 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         }
       }),
     ),
+  ),
+  t3_thread_set_parent: writesThread((input) =>
+    Effect.gen(function* () {
+      const { threads, projection } = yield* readThread(input.threadId);
+      const child = projection.thread;
+      const parentId = input.parentThreadId;
+      if (parentId !== null) {
+        if (parentId === child.id) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "A thread cannot be its own parent.",
+          });
+        }
+        // Walk up from the new parent: reaching the child would make a cycle.
+        let cursor: ThreadId | null = parentId;
+        for (let depth = 0; cursor !== null && depth < 64; depth += 1) {
+          const shell = yield* threads.getThreadShell(cursor).pipe(Effect.mapError(unavailable));
+          if (shell === null || shell.deletedAt !== null) {
+            if (cursor === parentId) {
+              return yield* new OrchestratorMcpFailure({
+                code: "thread_not_found",
+                message: `Parent thread ${parentId} was not found.`,
+              });
+            }
+            break;
+          }
+          if (shell.id === child.id) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "That parent is already nested under this thread.",
+            });
+          }
+          cursor = readChildSessionParentId(shell.tags);
+        }
+      }
+      const wanted = parentId === null ? null : childSessionParentTag(parentId);
+      let sequence: number | null = null;
+      for (const tag of childSessionParentTags(child.tags)) {
+        if (tag === wanted) continue;
+        const result = yield* threads
+          .dispatch({
+            type: "thread.tag.set",
+            commandId: yield* newCommandId(),
+            threadId: child.id,
+            tag,
+            tagged: false,
+          })
+          .pipe(Effect.mapError(dispatchFailure));
+        sequence = result.sequence;
+      }
+      if (wanted !== null && !(child.tags ?? []).includes(wanted)) {
+        const result = yield* threads
+          .dispatch({
+            type: "thread.tag.set",
+            commandId: yield* newCommandId(),
+            threadId: child.id,
+            tag: wanted,
+            tagged: true,
+          })
+          .pipe(Effect.mapError(dispatchFailure));
+        sequence = result.sequence;
+      }
+      return { threadId: child.id, parentThreadId: parentId, sequence };
+    }),
   ),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {

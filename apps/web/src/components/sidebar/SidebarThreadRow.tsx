@@ -610,6 +610,21 @@ export function SortableThreadRow(
   // Keyed by variant so a card/slim switch remounts the row.
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
+/** A child session row: nested under its parent, so it never drags or reorders. */
+export function ChildSessionThreadRow(props: Parameters<typeof SortableThreadRow>[0]) {
+  const {
+    sortableId: _sortableId,
+    sortableDisabled: _disabled,
+    contextDrag: _drag,
+    ...rowProps
+  } = props;
+  const liveThread = useThreadShell(
+    scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id),
+  );
+  return (
+    <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={liveThread ?? rowProps.thread} />
+  );
+}
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   pin: (

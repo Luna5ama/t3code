@@ -23105,5 +23105,23 @@
   "b04d07a7e53f477b": "Das OpenRouter-Modell, das dein Diktat transkribiert.",
   "e7099a2abf7a2773": "tts text to speech sprachausgabe vorlesen sprechen stimme wiedergabe Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
-  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung."
+  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung.",
+  "565a432e8650a0ca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " child session · ", ["working"], " working"],
+        "other": [["count"], " child sessions · ", ["working"], " working"]
+      }
+    ]
+  ],
+  "86297015edca4229": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " child session"], "other": [["count"], " child sessions"] }
+    ]
+  ],
+  "e48f7f05bc57b164": "Detach from parent session"
 }

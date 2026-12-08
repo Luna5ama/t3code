@@ -22020,5 +22020,23 @@
   "b04d07a7e53f477b": "音声入力を文字起こしする OpenRouter のモデル。",
   "e7099a2abf7a2773": "tts 音声合成 読み上げ 音声 再生 Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["プルリクエスト ", ["references"], " を監視中"],
-  "8aa9ad39cfb09049": "リレーがこの環境からのエージェントアクティビティの更新を制限しています。"
+  "8aa9ad39cfb09049": "リレーがこの環境からのエージェントアクティビティの更新を制限しています。",
+  "565a432e8650a0ca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " child session · ", ["working"], " working"],
+        "other": [["count"], " child sessions · ", ["working"], " working"]
+      }
+    ]
+  ],
+  "86297015edca4229": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " child session"], "other": [["count"], " child sessions"] }
+    ]
+  ],
+  "e48f7f05bc57b164": "Detach from parent session"
 }

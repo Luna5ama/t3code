@@ -71,6 +71,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  childSessionParentTag,
   type ContextMenuSource,
   type ScopedThreadRef,
   type ThreadId,
@@ -163,6 +164,7 @@ import {
 import {
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
+  useChildSessionParents,
   useDelegatedUnderParent,
   useProjects,
   useServerConfigs,
@@ -287,10 +289,17 @@ import {
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
   SidebarSearchResultRow,
+  ChildSessionThreadRow,
   SortableThreadRow,
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
+import {
+  buildChildSessionTree,
+  childSessionAncestors,
+  childSessionDescendants,
+  withOpenChildSessions,
+} from "./sidebar/childSessions";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -371,6 +380,8 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
+const CHILD_SESSIONS_OPEN_KEY = "t3code:sidebar:child-sessions-open";
+const childSessionsOpenSchema = Schema.Array(Schema.String);
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
@@ -444,6 +455,7 @@ function useSidebarThreads(input: {
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly threads: readonly EnvironmentThreadShell[];
   readonly delegatedUnderParent: ReadonlySet<string>;
+  readonly childSessionParents: ReadonlyMap<string, string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
   // Set in boring mode: the project groups to fold active threads into, in order.
@@ -459,6 +471,7 @@ function useSidebarThreads(input: {
     optimisticDrop,
     threads,
     delegatedUnderParent,
+    childSessionParents,
     routeRowThreadKey,
     departingThreadKey,
     folderGroups,
@@ -506,8 +519,22 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
+  const childTree = buildChildSessionTree(threads, childSessionParents, threadShellKey);
+  const [openChildParents, setOpenChildParents] = useLocalStorage(
+    CHILD_SESSIONS_OPEN_KEY,
+    [],
+    childSessionsOpenSchema,
+  );
+  const routeAncestors = childSessionAncestors(childTree, routeRowThreadKey);
+  const isChildListOpen = (parentKey: string) =>
+    routeAncestors.has(parentKey) || openChildParents.includes(parentKey);
+  const expandChildren = (list: readonly EnvironmentThreadShell[]) =>
+    withOpenChildSessions(list, childTree, isChildListOpen, threadShellKey);
   const partition = partitionSidebarThreads({
-    threads,
+    threads:
+      childTree.nestedKeys.size === 0
+        ? threads
+        : threads.filter((thread) => !childTree.nestedKeys.has(threadShellKey(thread))),
     scopedProjectKeys,
     delegatedUnderParent,
     serverConfigs,
@@ -577,7 +604,7 @@ function useSidebarThreads(input: {
             canShowLess: showAll && hidden.length > 0,
           };
         });
-  const orderedThreads = [
+  const orderedThreads = expandChildren([
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
@@ -585,7 +612,7 @@ function useSidebarThreads(input: {
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
-  ];
+  ]);
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
     [pinnedThreads, "pinned"],
@@ -605,7 +632,17 @@ function useSidebarThreads(input: {
       ...workingThreads,
       ...snoozedThreads,
       ...settledThreads,
+      ...threads.filter((thread) => childTree.nestedKeys.has(threadShellKey(thread))),
     ],
+    childTree,
+    isChildListOpen,
+    childListPinnedOpen: (parentKey: string) => routeAncestors.has(parentKey),
+    toggleChildList: (parentKey: string) =>
+      setOpenChildParents((current) =>
+        current.includes(parentKey)
+          ? current.filter((key) => key !== parentKey)
+          : [...current, parentKey],
+      ),
     settledVisibleCount,
     settledCount,
     olderSettledShelf,
@@ -953,6 +990,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectScopeItems: lookupProjectScopeItems,
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
+  const childSessionParents = useChildSessionParents();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -978,6 +1016,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useThreadActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
+  });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, {
+    reportFailure: true,
   });
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
@@ -1371,6 +1412,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreads,
     snoozeNow,
     searchableThreads,
+    childTree,
+    isChildListOpen,
+    childListPinnedOpen,
+    toggleChildList,
     settledVisibleCount,
     settledCount,
     olderSettledShelf,
@@ -1405,6 +1450,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     optimisticDrop,
     threads: listedThreads,
     delegatedUnderParent,
+    childSessionParents,
     routeRowThreadKey,
     departingThreadKey,
     folderGroups: boringSidebarEnabled
@@ -2915,6 +2961,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canShareWithGuest: appAtomRegistry.get(
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
+              isChildSession: childTree.parentByChild.has(threadKey),
               canMoveWorkspace:
                 thread.lineage.relationshipToParent !== "subagent" &&
                 threadCanStartHandoff(thread.handoff) &&
@@ -3057,6 +3104,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");
             return;
+          case "detach-parent": {
+            const parentKey = childTree.parentByChild.get(threadKey);
+            const parent =
+              parentKey === undefined ? undefined : childTree.threadByKey.get(parentKey);
+            if (parent === undefined) return;
+            void setThreadTag({
+              environmentId: threadRef.environmentId,
+              input: {
+                threadId: threadRef.threadId,
+                tag: childSessionParentTag(parent.id),
+                tagged: false,
+              },
+            });
+            return;
+          }
           case "continue-elsewhere":
             openThreadHandoffDialog(threadRef);
             return;
@@ -3716,7 +3778,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
-                    ) => {
+                      // The parent thread's key when this row is a child session.
+                      childOf?: string,
+                    ): ReactNode => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
@@ -3729,8 +3793,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         : isCard
                           ? "card"
                           : "slim";
-                      return (
-                        <SortableThreadRow
+                      const Row = childOf === undefined ? SortableThreadRow : ChildSessionThreadRow;
+                      const row = (
+                        <Row
                           key={threadKey}
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
@@ -3740,9 +3805,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             optimisticDrop !== null
                           }
                           thread={thread}
-                          variant={rowVariant}
+                          variant={childOf === undefined ? rowVariant : "slim"}
                           layout={rowLayout}
                           navigationParent={
+                            (childOf === undefined ? undefined : `${childOf}:children`) ??
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
                               ? `shelf:${section}`
@@ -3823,6 +3889,59 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onFileDropThreads={handleThreadFileDrop}
                         />
                       );
+                      const children = childTree.childrenByParent.get(threadKey);
+                      if (children === undefined) return row;
+                      const open = isChildListOpen(threadKey);
+                      const descendants = childSessionDescendants(
+                        childTree,
+                        threadKey,
+                        threadShellKey,
+                      );
+                      const working = descendants.filter(isThreadWorking).length;
+                      return [
+                        row,
+                        <li key={`${threadKey}:children`} className="list-none">
+                          <button
+                            type="button"
+                            data-sidebar-row={`${threadKey}:children`}
+                            data-sidebar-parent={childOf ?? folderRow}
+                            aria-expanded={open}
+                            disabled={childListPinnedOpen(threadKey)}
+                            onClick={() => toggleChildList(threadKey)}
+                            className={cn(REVEAL_ROW_CLASS_NAME, "ps-6")}
+                          >
+                            <ChevronDownIcon
+                              aria-hidden
+                              className={cn("size-4 shrink-0", !open && "-rotate-90")}
+                            />
+                            {working > 0
+                              ? gt`${plural(
+                                  { count: children.length },
+                                  {
+                                    one: part`${{ count: children.length }} child session · ${{ working }} working`,
+                                    other: part`${{ count: children.length }} child sessions · ${{ working }} working`,
+                                  },
+                                )}`
+                              : gt`${plural(
+                                  { count: children.length },
+                                  {
+                                    one: part`${{ count: children.length }} child session`,
+                                    other: part`${{ count: children.length }} child sessions`,
+                                  },
+                                )}`}
+                          </button>
+                          {open ? (
+                            <ul
+                              role="presentation"
+                              className="ms-5 flex flex-col gap-px border-s border-border/60 ps-1"
+                            >
+                              {children.map((child) =>
+                                renderThreadRow(child, section, folderRow, threadKey),
+                              )}
+                            </ul>
+                          ) : null}
+                        </li>,
+                      ];
                     };
                     const from = isContextDrag ? null : (dragState?.activeSection ?? null);
                     const items: ReactNode[] = [

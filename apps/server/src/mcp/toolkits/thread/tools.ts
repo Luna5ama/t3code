@@ -66,6 +66,32 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true);
 
+const ThreadSetParentTool = Tool.make("t3_thread_set_parent", {
+  description:
+    "Nest a thread as a child session under a parent thread in the sidebar, or detach it with `parentThreadId: null`. Omit `threadId` for this thread. The child stays a full thread: open it and message it as before.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: Schema.optional(ThreadId),
+    parentThreadId: Schema.NullOr(ThreadId),
+  }),
+  success: Schema.Struct({
+    threadId: ThreadId,
+    parentThreadId: Schema.NullOr(ThreadId),
+    sequence: Schema.NullOr(NonNegativeInt),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SecureRandom.SecureRandom,
+  ],
+})
+  .annotate(Tool.Title, "Set a thread's parent session")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 const commandTool = {
   success: OrchestrationV2DispatchCommandResult,
   failure: OrchestratorMcpFailure,
@@ -262,6 +288,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadConfigureTool,
   ThreadTransferTool,
   ThreadOrganizeTool,
+  ThreadSetParentTool,
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
