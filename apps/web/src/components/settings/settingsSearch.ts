@@ -431,6 +431,16 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "sidebar-child-row-layout",
+    title: msg("Child session rows"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg(
+        "customize layout sidebar child session subagent worker nested thread row card line hide move",
+      ),
+    ],
+  },
+  {
     id: "effort-display",
     title: msg("Effort display"),
     to: "/settings/appearance",

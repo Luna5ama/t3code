@@ -1,4 +1,8 @@
-import type { SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
+import {
+  resolveSidebarRowLayout,
+  type SidebarRowToken,
+  type StoredSidebarRowLayout,
+} from "@t3tools/client-runtime/thread-row-layout";
 
 export * from "@t3tools/client-runtime/thread-row-layout";
 
@@ -25,4 +29,12 @@ export function sidebarRowItemFlexClassName(token: SidebarRowToken, titleStretch
     default:
       return "shrink-0";
   }
+}
+
+/** Child session rows follow the thread row layout until they get their own. */
+export function resolveSidebarChildRowLayout(
+  child: StoredSidebarRowLayout | null,
+  thread: StoredSidebarRowLayout,
+) {
+  return resolveSidebarRowLayout(child ?? thread);
 }

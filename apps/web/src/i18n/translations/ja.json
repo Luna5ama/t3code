@@ -22041,5 +22041,11 @@
   "e48f7f05bc57b164": "Detach from parent session",
   "fa0af0f95c76bd1c": "Nest under session",
   "76fe50249102a5bd": "Nest",
-  "0a0eb0144423cc51": "外に出す"
+  "0a0eb0144423cc51": "外に出す",
+  "2799af75c5a20215": "子セッションの行",
+  "baaee58bec51ad21": "子セッションの行",
+  "555d5f35ece542f0": "customize layout sidebar child session subagent worker nested thread row card line hide move",
+  "89a4d668b4c90436": "子セッションのカードに表示する項目と位置を選びます。変更するまではスレッドのカードと同じです。",
+  "4859996bc9f50f7a": "子セッションの行をスレッドの行に合わせる",
+  "3f08c57287e5d484": "各子セッションの行に表示する項目と位置を選びます。"
 }

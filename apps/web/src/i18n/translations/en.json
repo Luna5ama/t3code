@@ -22765,5 +22765,11 @@
   "e48f7f05bc57b164": "Detach from parent session",
   "fa0af0f95c76bd1c": "Nest under session",
   "76fe50249102a5bd": "Nest",
-  "0a0eb0144423cc51": "Move out"
+  "0a0eb0144423cc51": "Move out",
+  "2799af75c5a20215": "Child session rows",
+  "baaee58bec51ad21": "Child session rows",
+  "555d5f35ece542f0": "customize layout sidebar child session subagent worker nested thread row card line hide move",
+  "89a4d668b4c90436": "Choose what child session cards show, and where. Until you change them, they match thread cards.",
+  "4859996bc9f50f7a": "Make child session rows match thread rows",
+  "3f08c57287e5d484": "Choose what each child session row shows, and where."
 }

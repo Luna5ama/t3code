@@ -21874,5 +21874,11 @@
   "e48f7f05bc57b164": "Detach from parent session",
   "fa0af0f95c76bd1c": "Nest under session",
   "76fe50249102a5bd": "Nest",
-  "0a0eb0144423cc51": "밖으로 이동"
+  "0a0eb0144423cc51": "밖으로 이동",
+  "2799af75c5a20215": "하위 세션 행",
+  "baaee58bec51ad21": "하위 세션 행",
+  "555d5f35ece542f0": "customize layout sidebar child session subagent worker nested thread row card line hide move",
+  "89a4d668b4c90436": "하위 세션 카드에 표시할 항목과 위치를 선택하세요. 변경하기 전까지는 스레드 카드와 같습니다.",
+  "4859996bc9f50f7a": "하위 세션 행을 스레드 행과 같게 만들기",
+  "3f08c57287e5d484": "각 하위 세션 행에 표시할 항목과 위치를 선택하세요."
 }

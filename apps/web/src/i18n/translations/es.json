@@ -23051,5 +23051,11 @@
   "e48f7f05bc57b164": "Detach from parent session",
   "fa0af0f95c76bd1c": "Nest under session",
   "76fe50249102a5bd": "Nest",
-  "0a0eb0144423cc51": "Sacar"
+  "0a0eb0144423cc51": "Sacar",
+  "2799af75c5a20215": "Filas de subsesiones",
+  "baaee58bec51ad21": "Filas de subsesiones",
+  "555d5f35ece542f0": "customize layout sidebar child session subagent worker nested thread row card line hide move",
+  "89a4d668b4c90436": "Elige qué muestran las tarjetas de subsesiones y dónde. Hasta que las cambies, coinciden con las tarjetas de hilos.",
+  "4859996bc9f50f7a": "Hacer que las filas de subsesiones coincidan con las de hilos",
+  "3f08c57287e5d484": "Elige qué muestra cada fila de subsesión y dónde."
 }

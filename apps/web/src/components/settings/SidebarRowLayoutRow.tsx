@@ -27,6 +27,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
+  createContext,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -74,6 +76,7 @@ import {
   insertSidebarRowSpacer,
   isDefaultSidebarRowLayout,
   moveSidebarRowToken,
+  resolveSidebarChildRowLayout,
   resolveSidebarRowLayout,
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
@@ -107,8 +110,27 @@ import {
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-function saveLayout(layout: SidebarRowLayout) {
-  updateClientSettings({ sidebarRowLayout: storedSidebarRowLayout(layout) });
+/** Which rows the editor customizes: every thread row, or child session rows. */
+type RowLayoutKind = "thread" | "child";
+const RowLayoutKindContext = createContext<RowLayoutKind>("thread");
+
+function useEditedLayout() {
+  const kind = useContext(RowLayoutKindContext);
+  const thread = useClientSettings((settings) => settings.sidebarRowLayout);
+  const child = useClientSettings((settings) => settings.sidebarChildRowLayout);
+  return kind === "thread"
+    ? resolveSidebarRowLayout(thread)
+    : resolveSidebarChildRowLayout(child, thread);
+}
+
+function useSaveLayout() {
+  const kind = useContext(RowLayoutKindContext);
+  return (layout: SidebarRowLayout) =>
+    updateClientSettings(
+      kind === "thread"
+        ? { sidebarRowLayout: storedSidebarRowLayout(layout) }
+        : { sidebarChildRowLayout: storedSidebarRowLayout(layout) },
+    );
 }
 
 function useItemLabel() {
@@ -117,72 +139,98 @@ function useItemLabel() {
     m(SIDEBAR_ROW_ITEMS.find((item) => item.id === id)?.label ?? SIDEBAR_ROW_ITEMS[0].label);
 }
 
-export function SidebarRowLayoutRow() {
+export function SidebarRowLayoutRow({ kind = "thread" }: { kind?: RowLayoutKind }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const isDefault = isDefaultSidebarRowLayout(
-    resolveSidebarRowLayout(useClientSettings((settings) => settings.sidebarRowLayout)),
-  );
-  const reset = () => saveLayout(DEFAULT_SIDEBAR_ROW_LAYOUT);
+  const threadLayout = useClientSettings((settings) => settings.sidebarRowLayout);
+  const childLayout = useClientSettings((settings) => settings.sidebarChildRowLayout);
+  const isDefault =
+    kind === "thread"
+      ? isDefaultSidebarRowLayout(resolveSidebarRowLayout(threadLayout))
+      : childLayout === null;
+  const reset = () =>
+    kind === "thread"
+      ? updateClientSettings({
+          sidebarRowLayout: storedSidebarRowLayout(DEFAULT_SIDEBAR_ROW_LAYOUT),
+        })
+      : updateClientSettings({ sidebarChildRowLayout: null });
   const doneRef = useRef<HTMLButtonElement>(null);
   const sensorRef = useRef<SidebarPointerSensor | null>(null);
   return (
-    <SettingsRow
-      {...searchableSetting("sidebar-row-layout")}
-      description={gt`Choose what sidebar thread cards show, and where.`}
-      resetAction={
-        isDefault ? null : (
-          <SettingResetButton
-            ariaLabel={gt`Reset sidebar thread rows to default`}
-            onClick={reset}
-          />
-        )
-      }
-      control={
-        <Dialog
-          onOpenChange={(open) => {
-            // The editor stays mounted during the exit transition.
-            if (!open) sensorRef.current?.cancel();
-          }}
-        >
-          <DialogTrigger
-            render={<Button type="button" variant="outline" size="sm" className="w-full sm:w-40" />}
+    <RowLayoutKindContext value={kind}>
+      <SettingsRow
+        {...searchableSetting(
+          kind === "thread" ? "sidebar-row-layout" : "sidebar-child-row-layout",
+        )}
+        description={
+          kind === "thread"
+            ? gt`Choose what sidebar thread cards show, and where.`
+            : gt`Choose what child session cards show, and where. Until you change them, they match thread cards.`
+        }
+        resetAction={
+          isDefault ? null : (
+            <SettingResetButton
+              ariaLabel={
+                kind === "thread"
+                  ? gt`Reset sidebar thread rows to default`
+                  : gt`Make child session rows match thread rows`
+              }
+              onClick={reset}
+            />
+          )
+        }
+        control={
+          <Dialog
+            onOpenChange={(open) => {
+              // The editor stays mounted during the exit transition.
+              if (!open) sensorRef.current?.cancel();
+            }}
           >
-            <T>Customize</T>
-          </DialogTrigger>
-          <DialogPopup className="max-w-3xl">
-            <DialogHeader>
-              <DialogTitle>
-                <T>Sidebar thread rows</T>
-              </DialogTitle>
-              <DialogDescription>
-                <T>Choose what each thread row shows, and where.</T>
-              </DialogDescription>
-            </DialogHeader>
-            <DialogPanel>
-              <SidebarRowLayoutEditor sensorRef={sensorRef} />
-            </DialogPanel>
-            <DialogFooter variant="bare">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={isDefault}
-                onClick={() => {
-                  reset();
-                  // Reset disables itself, which would drop focus out of the dialog.
-                  doneRef.current?.focus();
-                }}
-              >
-                <T>Reset</T>
-              </Button>
-              <DialogClose render={<Button ref={doneRef} type="button" />}>
-                <T>Done</T>
-              </DialogClose>
-            </DialogFooter>
-          </DialogPopup>
-        </Dialog>
-      }
-    />
+            <DialogTrigger
+              render={
+                <Button type="button" variant="outline" size="sm" className="w-full sm:w-40" />
+              }
+            >
+              <T>Customize</T>
+            </DialogTrigger>
+            <DialogPopup className="max-w-3xl">
+              <DialogHeader>
+                <DialogTitle>
+                  {kind === "thread" ? <T>Sidebar thread rows</T> : <T>Child session rows</T>}
+                </DialogTitle>
+                <DialogDescription>
+                  {kind === "thread" ? (
+                    <T>Choose what each thread row shows, and where.</T>
+                  ) : (
+                    <T>Choose what each child session row shows, and where.</T>
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogPanel>
+                <SidebarRowLayoutEditor sensorRef={sensorRef} />
+              </DialogPanel>
+              <DialogFooter variant="bare">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={isDefault}
+                  onClick={() => {
+                    reset();
+                    // Reset disables itself, which would drop focus out of the dialog.
+                    doneRef.current?.focus();
+                  }}
+                >
+                  <T>Reset</T>
+                </Button>
+                <DialogClose render={<Button ref={doneRef} type="button" />}>
+                  <T>Done</T>
+                </DialogClose>
+              </DialogFooter>
+            </DialogPopup>
+          </Dialog>
+        }
+      />
+    </RowLayoutKindContext>
   );
 }
 
@@ -195,9 +243,8 @@ function SidebarRowLayoutEditor({
 }) {
   const gt = useGT();
   const label = useItemLabel();
-  const layout = resolveSidebarRowLayout(
-    useClientSettings((settings) => settings.sidebarRowLayout),
-  );
+  const layout = useEditedLayout();
+  const saveLayout = useSaveLayout();
   // Nothing moves while dragging: an insertion mark shows the drop spot, and the layout changes once
   // on drop. Positions are measured when the drag starts so the mark cannot shift its own target.
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -560,6 +607,7 @@ function useFormLabel() {
 /** Icon only keeps a name, such as a computer's, off the sidebar; hover still shows it. */
 function ItemFormMenu(props: { layout: SidebarRowLayout; token: SidebarRowToken; name: string }) {
   const gt = useGT();
+  const saveLayout = useSaveLayout();
   const formLabel = useFormLabel();
   return (
     <Menu>
@@ -876,6 +924,7 @@ function ItemFace(props: { token: SidebarRowToken }) {
 /** Two sketched choices: rows that fold empty lines, or rows that all keep every line. */
 function RowHeightChoice(props: { layout: SidebarRowLayout }) {
   const gt = useGT();
+  const saveLayout = useSaveLayout();
   const fixed = props.layout.keepLines.length > 0;
   const setFixed = (kept: boolean) =>
     saveLayout(
