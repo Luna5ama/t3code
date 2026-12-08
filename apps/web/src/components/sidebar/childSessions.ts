@@ -15,12 +15,17 @@ const EMPTY_TREE = {
 };
 
 /**
- * Nests each listed thread under its listed parent. A thread whose parent is not listed
- * (archived, filtered out, another scope) stays top level, and so does every thread of a cycle.
- * Children without an order key lead, newest first, so fresh workers show on top; the rest
- * follow their keys.
+ * Nests each listed thread under its listed parent in the same project; any other thread, and
+ * every thread of a cycle, stays top level. Children without an order key lead, newest first,
+ * so fresh workers show on top; the rest follow their keys.
  */
-export function buildChildSessionTree<T extends { readonly updatedAt: string }>(
+export function buildChildSessionTree<
+  T extends {
+    readonly updatedAt: string;
+    readonly environmentId?: string;
+    readonly projectId?: string;
+  },
+>(
   threads: readonly T[],
   parents: ReadonlyMap<string, string>,
   keyOf: (thread: T) => string,
@@ -31,8 +36,17 @@ export function buildChildSessionTree<T extends { readonly updatedAt: string }>(
   if (parents.size === 0) return empty;
   const parentByChild = new Map<string, string>();
   for (const key of byKey.keys()) {
-    const parent = parents.get(key);
-    if (parent !== undefined && byKey.has(parent)) parentByChild.set(key, parent);
+    const parentKey = parents.get(key);
+    const parent = parentKey === undefined ? undefined : byKey.get(parentKey);
+    const child = byKey.get(key)!;
+    if (
+      parentKey !== undefined &&
+      parent !== undefined &&
+      parent.environmentId === child.environmentId &&
+      parent.projectId === child.projectId
+    ) {
+      parentByChild.set(key, parentKey);
+    }
   }
   const inCycle = [...parentByChild.keys()].filter((key) => {
     let cursor = parentByChild.get(key);

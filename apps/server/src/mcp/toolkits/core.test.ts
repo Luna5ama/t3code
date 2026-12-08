@@ -10,6 +10,7 @@ import {
   EnvironmentId,
   NodeId,
   OrchestratorMcpThreadReadResult,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
@@ -49,6 +50,7 @@ import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../../peer/RemoteDelegation.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as ThreadWorkspaceService from "../../project/ThreadWorkspaceService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
@@ -74,17 +76,26 @@ import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
 
-const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
-  Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
-  Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
-  Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
-  Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
-  Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
-  // Tool analytics read the registry whenever one is present.
-  Layer.provide(
-    Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-  ),
-);
+const makeLayerThreadToolkit = (
+  workspace: Partial<ThreadWorkspaceService.ThreadWorkspaceService["Service"]> = {},
+) =>
+  McpHttpServer.layerThreadToolkit.pipe(
+    Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)(workspace),
+      ),
+    ),
+    Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+    Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+    Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+    // Tool analytics read the registry whenever one is present.
+    Layer.provide(
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+    ),
+  );
+const layerThreadToolkit = makeLayerThreadToolkit();
 
 const threadId = ThreadId.make("mcp-core-thread");
 const scope: McpInvocationContext.McpInvocationScope = {
@@ -538,6 +549,7 @@ it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it
     ["child", ["t3:p=old", "t3:o=m"]],
     ["parent", []],
     ["grandchild", ["t3:p=child"]],
+    ["elsewhere", []],
   ]);
   const tagged: Array<{ readonly tag: string; readonly tagged: boolean }> = [];
   return Effect.gen(function* () {
@@ -565,6 +577,8 @@ it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it
     expect(declaredFailure(self)).toMatchObject({ code: "invalid_request" });
     const missing = yield* call({ threadId: "child", parentThreadId: "missing" });
     expect(declaredFailure(missing)).toMatchObject({ code: "thread_not_found" });
+    const otherProject = yield* call({ threadId: "child", parentThreadId: "elsewhere" });
+    expect(declaredFailure(otherProject)).toMatchObject({ code: "invalid_request" });
     expect(tagged).toEqual([]);
 
     const detached = yield* call({ threadId: "child", parentThreadId: null });
@@ -586,6 +600,7 @@ it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it
                   ? {
                       ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
                       tags: tagsById.get(id),
+                      ...(id === "elsewhere" ? { projectId: ProjectId.make("project:other") } : {}),
                     }
                   : null,
               ),
@@ -607,6 +622,93 @@ it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it
                 }
                 return { sequence: 9, storedEvents: [] } as never;
               }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("t3_thread_move moves a thread to another project and reports refusals", () => {
+  const moves: Array<{ readonly threadId: string; readonly target: unknown }> = [];
+  const worktreeById = new Map<string, string | null>([
+    ["rooted", null],
+    ["in-worktree", "/home/user/wt/app-1"],
+    ["busy", null],
+  ]);
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_move", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const moved = yield* call({ threadId: "rooted", projectId: "project:other" });
+    expect(moved.isError).toBe(false);
+    expect(moved.structuredContent).toMatchObject({
+      threadId: "rooted",
+      projectId: "project:other",
+      moved: true,
+      cwd: "/home/user/other",
+    });
+    expect(moves).toEqual([
+      { threadId: "rooted", target: { type: "project", projectId: "project:other" } },
+    ]);
+
+    moves.length = 0;
+    const alreadyThere = yield* call({ threadId: "rooted", projectId: "project:mcp-test" });
+    expect(alreadyThere.structuredContent).toMatchObject({ moved: false });
+    expect(moves).toEqual([]);
+
+    // A thread in a worktree of its own project returns to the project root.
+    yield* call({ threadId: "in-worktree", projectId: "project:mcp-test" });
+    expect(moves).toEqual([
+      { threadId: "in-worktree", target: { type: "project", projectId: "project:mcp-test" } },
+    ]);
+
+    const busy = yield* call({ threadId: "busy", projectId: "project:other" });
+    expect(declaredFailure(busy)).toMatchObject({
+      code: "invalid_request",
+      message: "Finish or stop the thread's current work before moving it.",
+    });
+  }).pipe(
+    Effect.provide(
+      makeLayerThreadToolkit({
+        moveWorkspace: ({ threadId, target }) =>
+          threadId === "busy"
+            ? Effect.fail(
+                new ThreadWorkspaceService.ThreadWorkspaceError({
+                  reason: "Finish or stop the thread's current work before moving it.",
+                }),
+              )
+            : Effect.sync(() => {
+                moves.push({ threadId, target });
+                return { projectId: ProjectId.make("project:other"), cwd: "/home/user/other" };
+              }),
+      }).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed(
+                worktreeById.has(id)
+                  ? {
+                      ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
+                      worktreePath: worktreeById.get(id) ?? null,
+                    }
+                  : null,
+              ),
+            getProjectThreadRecords: (ref) =>
+              Effect.succeed({
+                thread: {
+                  ...McpToolAccessTestkit.liveThreadShell(ref.threadId, { runtimeMode: "auto" }),
+                  worktreePath: worktreeById.get(ref.threadId) ?? null,
+                },
+              } as never),
           }),
         ),
       ),
@@ -786,7 +888,12 @@ it.effect("hides act-as-caller tools from a client caller", () =>
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-        Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+          ),
+        ),
         Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
@@ -948,7 +1055,12 @@ it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
           Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-          Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+            ),
+          ),
           Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
           Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
           Layer.provide(
@@ -1008,7 +1120,12 @@ it.effect(
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
           Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-          Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+            ),
+          ),
           Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
           Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
           Layer.provide(
@@ -1111,7 +1228,12 @@ it.effect("discovers workflow stop targets and requires orchestration capability
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-        Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+          ),
+        ),
         Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),

@@ -37,6 +37,18 @@ describe("buildChildSessionTree", () => {
     expect(tree.nestedKeys.size).toBe(0);
   });
 
+  it("keeps a child at the top level after it moves to another project", () => {
+    const tree = buildChildSessionTree(
+      [
+        { ...thread("lead"), projectId: "a" },
+        { ...thread("moved"), projectId: "b" },
+      ],
+      new Map([["moved", "lead"]]),
+      keyOf,
+    );
+    expect(tree.nestedKeys.size).toBe(0);
+  });
+
   it("keeps every thread of a cycle at the top level", () => {
     const tree = buildChildSessionTree(
       [thread("a"), thread("b"), thread("c")],

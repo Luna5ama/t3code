@@ -29,6 +29,7 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadWorkspaceService from "../../../project/ThreadWorkspaceService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
@@ -88,6 +89,34 @@ const ThreadSetParentTool = Tool.make("t3_thread_set_parent", {
   ],
 })
   .annotate(Tool.Title, "Set a thread's parent session")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const ThreadMoveTool = Tool.make("t3_thread_move", {
+  description:
+    "Move a thread to another project. Its conversation stays; it then works in the project root, leaving any worktree, and its provider session restarts. Child sessions nest only within one project. Fails while the thread is working, so a thread cannot move itself.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: ThreadId,
+    projectId: ProjectId,
+  }),
+  success: Schema.Struct({
+    threadId: ThreadId,
+    projectId: ProjectId,
+    moved: Schema.Boolean,
+    cwd: Schema.optional(Schema.String),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ThreadWorkspaceService.ThreadWorkspaceService,
+    SecureRandom.SecureRandom,
+  ],
+})
+  .annotate(Tool.Title, "Move a thread to another project")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
@@ -289,6 +318,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadTransferTool,
   ThreadOrganizeTool,
   ThreadSetParentTool,
+  ThreadMoveTool,
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,

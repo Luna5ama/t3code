@@ -31,6 +31,7 @@ import type * as ThreadManagement from "../../../orchestration-v2/ThreadManageme
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
+import * as ThreadWorkspaceService from "../../../project/ThreadWorkspaceService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
@@ -443,6 +444,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             }
             break;
           }
+          if (cursor === parentId && shell.projectId !== child.projectId) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "A parent must be in the same project. Move the thread there first.",
+            });
+          }
           if (shell.id === child.id) {
             return yield* new OrchestratorMcpFailure({
               code: "invalid_request",
@@ -486,6 +493,28 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         sequence = result.sequence;
       }
       return { threadId: child.id, parentThreadId: parentId, sequence };
+    }),
+  ),
+  t3_thread_move: writesThread((input) =>
+    Effect.gen(function* () {
+      const { projection } = yield* readThread(input.threadId);
+      const thread = projection.thread;
+      if (thread.projectId === input.projectId && thread.worktreePath === null) {
+        return { threadId: thread.id, projectId: thread.projectId, moved: false };
+      }
+      const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
+      const moved = yield* workspace
+        .moveWorkspace({
+          threadId: thread.id,
+          target: { type: "project", projectId: input.projectId },
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "invalid_request", message: error.reason }),
+          ),
+        );
+      return { threadId: thread.id, projectId: moved.projectId, moved: true, cwd: moved.cwd };
     }),
   ),
   t3_thread_organize: writesThread((input) =>
