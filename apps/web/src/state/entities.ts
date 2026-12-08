@@ -153,6 +153,10 @@ export function useChildSessionParents(): ReadonlyMap<string, string> {
   return useAtomValue(environmentThreadShells.childSessionParentsAtom);
 }
 
+export function useChildSessionOrderKeys(): ReadonlyMap<string, string> {
+  return useAtomValue(environmentThreadShells.childSessionOrderKeysAtom);
+}
+
 export function useThreadShellsForProjectRefs(
   refs: ReadonlyArray<ScopedProjectRef>,
 ): ReadonlyArray<EnvironmentThreadShell> {

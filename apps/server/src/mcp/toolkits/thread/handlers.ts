@@ -6,6 +6,7 @@ import {
   type RunId,
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
+  childSessionOrderTags,
   childSessionParentTag,
   childSessionParentTags,
   readChildSessionParentId,
@@ -453,7 +454,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }
       const wanted = parentId === null ? null : childSessionParentTag(parentId);
       let sequence: number | null = null;
-      for (const tag of childSessionParentTags(child.tags)) {
+      // An order key only places a child among its old siblings.
+      const reparenting = wanted === null || !(child.tags ?? []).includes(wanted);
+      const stale = [
+        ...childSessionParentTags(child.tags),
+        ...(reparenting ? childSessionOrderTags(child.tags) : []),
+      ];
+      for (const tag of stale) {
         if (tag === wanted) continue;
         const result = yield* threads
           .dispatch({

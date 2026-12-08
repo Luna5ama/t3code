@@ -28,3 +28,23 @@ export function readChildSessionParentId(
 export function childSessionParentTags(tags: ReadonlyArray<string> | null | undefined): string[] {
   return (tags ?? []).filter((tag) => tag.startsWith(CHILD_SESSION_PARENT_TAG_PREFIX));
 }
+
+/** A child's place among its siblings: a fractional order key, meaningful only under its parent. */
+const CHILD_SESSION_ORDER_TAG_PREFIX = "t3:o=";
+
+export function childSessionOrderTag(orderKey: string): string {
+  return `${CHILD_SESSION_ORDER_TAG_PREFIX}${orderKey}`;
+}
+
+export function readChildSessionOrderKey(
+  tags: ReadonlyArray<string> | null | undefined,
+): string | null {
+  const tag = tags?.find((candidate) => candidate.startsWith(CHILD_SESSION_ORDER_TAG_PREFIX));
+  const key = tag?.slice(CHILD_SESSION_ORDER_TAG_PREFIX.length);
+  return key === undefined || key.length === 0 ? null : key;
+}
+
+/** Every order tag on a thread, so a move can clear all of them. */
+export function childSessionOrderTags(tags: ReadonlyArray<string> | null | undefined): string[] {
+  return (tags ?? []).filter((tag) => tag.startsWith(CHILD_SESSION_ORDER_TAG_PREFIX));
+}

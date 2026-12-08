@@ -535,7 +535,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
 
 it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it", () => {
   const tagsById = new Map<string, ReadonlyArray<string>>([
-    ["child", ["t3:p=old"]],
+    ["child", ["t3:p=old", "t3:o=m"]],
     ["parent", []],
     ["grandchild", ["t3:p=child"]],
   ]);
@@ -554,6 +554,7 @@ it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it
     expect(nested.isError).toBe(false);
     expect(tagged).toEqual([
       { tag: "t3:p=old", tagged: false },
+      { tag: "t3:o=m", tagged: false },
       { tag: "t3:p=parent", tagged: true },
     ]);
 
@@ -568,7 +569,10 @@ it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it
 
     const detached = yield* call({ threadId: "child", parentThreadId: null });
     expect(detached.isError).toBe(false);
-    expect(tagged).toEqual([{ tag: "t3:p=old", tagged: false }]);
+    expect(tagged).toEqual([
+      { tag: "t3:p=old", tagged: false },
+      { tag: "t3:o=m", tagged: false },
+    ]);
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(

@@ -301,7 +301,7 @@ type SidebarThreadDropPlan =
     }
   | { readonly kind: "settle" };
 
-export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake" | "nest";
+export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake" | "nest" | "unnest";
 
 export function resolveSidebarDropVerb(
   from: SidebarSection,

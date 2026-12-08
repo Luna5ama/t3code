@@ -11,6 +11,7 @@ import type {
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
+  readChildSessionOrderKey,
   readChildSessionParentId,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
@@ -955,6 +956,26 @@ export function createEnvironmentThreadShellAtoms(input: {
     return next;
   }).pipe(Atom.withLabel("environment-child-session-parents"));
 
+  let previousChildSessionOrderKeys: ReadonlyMap<string, string> = new Map();
+  const childSessionOrderKeysAtom = Atom.make((get) => {
+    const next = new Map<string, string>();
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        const orderKey = readChildSessionOrderKey(thread.tags);
+        if (orderKey !== null)
+          next.set(scopedThreadKey({ environmentId, threadId: thread.id }), orderKey);
+      }
+    }
+    if (
+      next.size === previousChildSessionOrderKeys.size &&
+      [...next].every(([child, key]) => previousChildSessionOrderKeys.get(child) === key)
+    ) {
+      return previousChildSessionOrderKeys;
+    }
+    previousChildSessionOrderKeys = next;
+    return next;
+  }).pipe(Atom.withLabel("environment-child-session-order-keys"));
+
   // Lists that arrange threads read navigationThreadShellsAtom; search paths read
   // liveNavigationThreadShellsAtom so open recency stays current while searching.
   let previousLiveNavigationShells: ReadonlyArray<EnvironmentThreadShell> = [];
@@ -1031,6 +1052,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     navigationThreadShellsAtom,
     delegatedUnderParentAtom,
     childSessionParentsAtom,
+    childSessionOrderKeysAtom,
     pendingSubagentRequestsAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),

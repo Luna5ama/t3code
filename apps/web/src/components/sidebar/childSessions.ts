@@ -1,3 +1,5 @@
+import { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
+
 export interface ChildSessionTree<T> {
   /** Threads drawn under a listed parent instead of at the top level. */
   readonly nestedKeys: ReadonlySet<string>;
@@ -15,11 +17,14 @@ const EMPTY_TREE = {
 /**
  * Nests each listed thread under its listed parent. A thread whose parent is not listed
  * (archived, filtered out, another scope) stays top level, and so does every thread of a cycle.
+ * Children without an order key lead, newest first, so fresh workers show on top; the rest
+ * follow their keys.
  */
 export function buildChildSessionTree<T extends { readonly updatedAt: string }>(
   threads: readonly T[],
   parents: ReadonlyMap<string, string>,
   keyOf: (thread: T) => string,
+  orderKeys: ReadonlyMap<string, string> = new Map(),
 ): ChildSessionTree<T> {
   const byKey = new Map(threads.map((thread) => [keyOf(thread), thread] as const));
   const empty = { ...EMPTY_TREE, threadByKey: byKey };
@@ -46,7 +51,17 @@ export function buildChildSessionTree<T extends { readonly updatedAt: string }>(
     childrenByParent.set(parent, list);
   }
   for (const list of childrenByParent.values()) {
-    list.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+    list.sort((left, right) => {
+      const leftKey = orderKeys.get(keyOf(left));
+      const rightKey = orderKeys.get(keyOf(right));
+      if (leftKey === undefined || rightKey === undefined) {
+        return (
+          (leftKey === undefined ? 0 : 1) - (rightKey === undefined ? 0 : 1) ||
+          right.updatedAt.localeCompare(left.updatedAt)
+        );
+      }
+      return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+    });
   }
   return {
     nestedKeys: new Set(parentByChild.keys()),
@@ -124,6 +139,31 @@ export function childSessionParentCandidates<T extends NestableThread>(
       (left, right) => leads(right) - leads(left) || right.updatedAt.localeCompare(left.updatedAt),
     )
     .slice(0, limit);
+}
+
+/**
+ * Order keys that place `movedKey` where it sits in `orderedKeys`. One key when both neighbors
+ * have keys to split; otherwise every sibling gets a fresh spread key in the new order.
+ */
+export function planChildSessionOrder(
+  orderedKeys: readonly string[],
+  orderKeys: ReadonlyMap<string, string>,
+  movedKey: string,
+): ReadonlyArray<{ readonly key: string; readonly orderKey: string }> {
+  const index = orderedKeys.indexOf(movedKey);
+  if (index === -1) return [];
+  const before = index > 0 ? orderedKeys[index - 1]! : null;
+  const after = index < orderedKeys.length - 1 ? orderedKeys[index + 1]! : null;
+  const beforeKey = before === null ? null : (orderKeys.get(before) ?? undefined);
+  const afterKey = after === null ? null : (orderKeys.get(after) ?? undefined);
+  if (beforeKey !== undefined && afterKey !== undefined) {
+    const orderKey = pinOrderKeyBetween(beforeKey, afterKey);
+    if (orderKey !== null) return [{ key: movedKey, orderKey }];
+  }
+  const spread = generateSpreadPinOrderKeys(orderedKeys.length);
+  return orderedKeys.flatMap((key, position) =>
+    orderKeys.get(key) === spread[position] ? [] : [{ key, orderKey: spread[position]! }],
+  );
 }
 
 /** Every thread nested at any depth under `parentKey`. */

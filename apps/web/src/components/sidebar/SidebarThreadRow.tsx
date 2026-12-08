@@ -43,6 +43,7 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   CornerDownRightIcon,
+  CornerLeftUpIcon,
   ArrowRightLeftIcon,
   BotIcon,
   CheckIcon,
@@ -611,19 +612,34 @@ export function SortableThreadRow(
   // Keyed by variant so a card/slim switch remounts the row.
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
-/** A child session row: nested under its parent, so it never drags or reorders. */
+/** A child session row: it drags on its own, outside the sortable list, to nest, reorder, or leave. */
 export function ChildSessionThreadRow(props: Parameters<typeof SortableThreadRow>[0]) {
-  const {
-    sortableId: _sortableId,
-    sortableDisabled: _disabled,
-    contextDrag: _drag,
-    ...rowProps
-  } = props;
+  const { sortableId, sortableDisabled, contextDrag, ...rowProps } = props;
+  const canOperateThread = useEnvironmentScope(
+    rowProps.thread.environmentId,
+    AuthOrchestrationOperateScope,
+  );
+  const { listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: sortableId,
+    disabled: sortableDisabled || !canOperateThread,
+  });
+  const bag = {
+    listeners,
+    setNodeRef,
+    transform: contextDrag ? null : transform,
+    transition: undefined,
+    isDragging: isDragging && !contextDrag,
+  };
   const liveThread = useThreadShell(
     scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id),
   );
   return (
-    <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={liveThread ?? rowProps.thread} />
+    <SidebarThreadRow
+      key={rowProps.variant}
+      {...rowProps}
+      thread={liveThread ?? rowProps.thread}
+      sortable={bag}
+    />
   );
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
@@ -664,6 +680,12 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
       <T>Nest</T>
     </>
   ),
+  unnest: (
+    <>
+      <CornerLeftUpIcon aria-hidden className="size-3" />
+      <T>Move out</T>
+    </>
+  ),
 };
 
 const TOP_STATUS_ICONS = {
@@ -702,6 +724,8 @@ type SidebarThreadRowProps = {
   dropVerb: SidebarDropVerb | null;
   /** The row a drag would nest the dragged thread under. */
   isNestTarget?: boolean;
+  /** Dragged over a child session target; see-through so the target under it shows. */
+  overNestTarget?: boolean;
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
@@ -1787,6 +1811,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
+          sortable?.isDragging && props.overNestTarget && "opacity-60",
         )}
       >
         <ThreadHoverCardTrigger
@@ -2035,6 +2060,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
+        sortable?.isDragging && props.overNestTarget && "opacity-60",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
     >
