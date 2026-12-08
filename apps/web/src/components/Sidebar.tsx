@@ -3908,7 +3908,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             aria-expanded={open}
                             disabled={childListPinnedOpen(threadKey)}
                             onClick={() => toggleChildList(threadKey)}
-                            className={cn(REVEAL_ROW_CLASS_NAME, "ps-6")}
+                            className={cn(REVEAL_ROW_CLASS_NAME, "ps-1")}
                           >
                             <ChevronDownIcon
                               aria-hidden
