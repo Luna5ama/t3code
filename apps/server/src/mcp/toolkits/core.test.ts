@@ -629,6 +629,71 @@ it.effect("t3_thread_set_parent nests a thread, refuses a cycle, and detaches it
   );
 });
 
+it.effect("t3_thread_settle_after_run settles after a named run, for outside clients only", () => {
+  const settles: Array<{ readonly threadId: string; readonly afterRunId: unknown }> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (args: Record<string, unknown>, invocation = clientScope("auto")) =>
+      server
+        .callTool({ name: "t3_thread_settle_after_run", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const deferred = yield* call({ threadId: "scripted", runId: "run-1" });
+    expect(deferred.isError).toBe(false);
+    expect(deferred.structuredContent).toEqual({
+      threadId: "scripted",
+      runId: "run-1",
+      settlesWhenTurnEnds: true,
+    });
+    expect(settles).toEqual([{ threadId: "scripted", afterRunId: "run-1" }]);
+
+    const otherRun = yield* call({ threadId: "scripted", runId: "run-elsewhere" });
+    expect(declaredFailure(otherRun)).toMatchObject({ code: "invalid_request" });
+    expect(settles).toHaveLength(1);
+
+    // Agents settle their own thread with t3_thread_organize; this tool is never theirs.
+    const fromThread = yield* call({ threadId: "scripted", runId: "run-1" }, scope).pipe(
+      Effect.flip,
+    );
+    expect(fromThread).toMatchObject({
+      message: "Tool 't3_thread_settle_after_run' not found",
+    });
+    expect(settles).toHaveLength(1);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
+            getProjectThreadRecords: (ref) =>
+              Effect.succeed({
+                thread: {
+                  id: ref.threadId,
+                  projectId: ref.projectId,
+                  runtimeMode: "auto",
+                  interactionMode: "default",
+                  deletedAt: null,
+                },
+                runs: [{ id: RunId.make("run-1") }],
+              } as never),
+            settleThread: (input) =>
+              Effect.sync(() => {
+                settles.push({ threadId: input.threadId, afterRunId: input.afterRunId });
+                return { settlesWhenTurnEnds: true } as const;
+              }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("t3_thread_move moves a thread to another project and reports refusals", () => {
   const moves: Array<{ readonly threadId: string; readonly target: unknown }> = [];
   const worktreeById = new Map<string, string | null>([

@@ -53,3 +53,6 @@ t3 thread list
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+- `--settle-when-done` on `start` or `send` moves the thread out of the active list once that turn and its background work end, so a script need not wait for it. A failed or stopped turn, or a message someone sends meanwhile, keeps it active so you notice.
+- `send --fresh-context` starts the agent without the thread's earlier context, like `/clear`.
+- `t3 thread settle|unsettle|archive|unarchive|pin|unpin|mute|unmute|mark-unread <id>` and `t3 thread snooze <id> --until <time>` organize a thread. Settling fails while the thread is working.

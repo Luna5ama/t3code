@@ -535,6 +535,8 @@ export interface ThreadManagementServiceShape {
     readonly threadId: ThreadId;
     readonly commandId: CommandId;
     readonly byOwnAgent: boolean;
+    /** Settle once this run ends, as `settleAfterRun` decides, instead of now. */
+    readonly afterRunId?: RunId;
   }) => Effect.Effect<
     { readonly sequence: number } | { readonly settlesWhenTurnEnds: true },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -1456,12 +1458,16 @@ const make = Effect.gen(function* () {
   const settleThread: ThreadManagementServiceShape["settleThread"] = Effect.fn(
     "orchestrationV2.threadManagement.settleThread",
   )(function* (input) {
-    const shell = input.byOwnAgent ? yield* orchestrator.getThreadShell(input.threadId) : null;
-    if (shell != null && shell.activeRunId !== null) {
+    const shell =
+      input.byOwnAgent || input.afterRunId !== undefined
+        ? yield* orchestrator.getThreadShell(input.threadId)
+        : null;
+    const runId = input.afterRunId ?? shell?.activeRunId ?? null;
+    if (shell != null && runId !== null) {
       yield* settleAfterRun({
         projectId: shell.projectId,
         threadId: shell.id,
-        runId: shell.activeRunId,
+        runId,
       }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(layerScope));
       return { settlesWhenTurnEnds: true } as const;
     }

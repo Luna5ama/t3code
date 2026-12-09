@@ -192,6 +192,8 @@ const ThreadLaunchResult = Schema.Struct({
   runId: Schema.NullOr(RunId),
 });
 
+const SettleAfterRunResult = Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) });
+
 const toolFailureDetail = (result: typeof ToolResult.Type) => {
   const text = result.content?.find((part) => part.text !== undefined)?.text ?? "";
   return Option.match(decodeFailureText(text), {
@@ -951,6 +953,27 @@ const readOutputSchema = Effect.fn("cli.thread.readOutputSchema")(function* (
     .pipe(Effect.mapError(usage));
   return { outputSchema: yield* decodeOutputSchema(text).pipe(Effect.mapError(usage)) };
 });
+const settleWhenDoneFlag = Flag.Boolean("settle-when-done").pipe(
+  Flag.withDescription(
+    "Settle the thread once this turn and the background work it starts end, without waiting here. A failed or stopped turn, or a message someone sends meanwhile, leaves it active.",
+  ),
+  Flag.withDefault(false),
+);
+
+/**
+ * Asks the server to settle the thread after `runId`. If that fails, the
+ * thread already exists, so its result still prints before the error.
+ */
+const settleAfterRun = Effect.fn("cli.thread.settleAfterRun")(function* (
+  tools: ThreadTools,
+  input: { readonly threadId: ThreadId; readonly runId: RunId },
+  printStarted: Effect.Effect<void>,
+) {
+  yield* tools
+    .call("t3_thread_settle_after_run", input, SettleAfterRunResult)
+    .pipe(Effect.tapError(() => printStarted));
+});
+
 const messageArgument = Argument.String("message").pipe(
   Argument.withDescription("Message for the agent, or - to read it from stdin."),
 );
@@ -1042,6 +1065,7 @@ const threadStartCommand = Command.make("start", {
     Flag.optional,
   ),
   outputSchema: outputSchemaFlag,
+  settleWhenDone: settleWhenDoneFlag,
   wait: waitFlag,
   json: jsonFlag,
 }).pipe(
@@ -1073,6 +1097,17 @@ const threadStartCommand = Command.make("start", {
             },
             ThreadLaunchResult,
           );
+          const settles = flags.settleWhenDone && launched.runId !== null;
+          const printLaunched = flags.json
+            ? printJson({ ...launched, ...(settles ? { settlesWhenTurnEnds: true } : {}) })
+            : Console.log(launched.threadId);
+          if (settles && launched.runId !== null) {
+            yield* settleAfterRun(
+              tools,
+              { threadId: launched.threadId, runId: launched.runId },
+              printLaunched,
+            );
+          }
           if (flags.wait && launched.runId !== null) {
             if (!flags.json) yield* Console.error(`Thread ${launched.threadId}`);
             return yield* finishRun(tools, {
@@ -1082,7 +1117,7 @@ const threadStartCommand = Command.make("start", {
               followWakes: true,
             });
           }
-          yield* flags.json ? printJson(launched) : Console.log(launched.threadId);
+          yield* printLaunched;
         }),
       );
     }).pipe(reportThreadErrors),
@@ -1094,6 +1129,13 @@ const threadSendCommand = Command.make("send", {
   thread: threadArgument,
   message: messageArgument,
   outputSchema: outputSchemaFlag,
+  freshContext: Flag.Boolean("fresh-context").pipe(
+    Flag.withDescription(
+      "Start a new provider session without the thread's earlier context, like /clear.",
+    ),
+    Flag.withDefault(false),
+  ),
+  settleWhenDone: settleWhenDoneFlag,
   wait: waitFlag,
   json: jsonFlag,
 }).pipe(
@@ -1112,9 +1154,21 @@ const threadSendCommand = Command.make("send", {
           const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
           const sent = yield* tools.call(
             "t3_thread_send",
-            { threadId, message, mode: "queue", ...output },
+            {
+              threadId,
+              message,
+              mode: "queue",
+              ...(flags.freshContext ? { freshContext: true } : {}),
+              ...output,
+            },
             OrchestratorMcpThreadSendResult,
           );
+          const printSent = flags.json
+            ? printJson({ ...sent, ...(flags.settleWhenDone ? { settlesWhenTurnEnds: true } : {}) })
+            : Console.log(sent.delivery === "queued" ? "Queued." : "Sent.");
+          if (flags.settleWhenDone) {
+            yield* settleAfterRun(tools, { threadId, runId: sent.runId }, printSent);
+          }
           if (flags.wait) {
             return yield* finishRun(tools, {
               threadId,
@@ -1123,9 +1177,7 @@ const threadSendCommand = Command.make("send", {
               followWakes,
             });
           }
-          yield* flags.json
-            ? printJson(sent)
-            : Console.log(sent.delivery === "queued" ? "Queued." : "Sent.");
+          yield* printSent;
         }),
       );
     }).pipe(reportThreadErrors),
@@ -1196,12 +1248,137 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
+const ThreadOrganizeResult = Schema.Struct({});
+
+/** Sidebar actions, one command each, over the `t3_thread_organize` tool agents use. */
+const ORGANIZE_ACTIONS = [
+  {
+    name: "settle",
+    action: "settle",
+    done: "Settled.",
+    description:
+      "Settle a thread: move it out of the active list. Fails while it works; start and send take --settle-when-done.",
+  },
+  {
+    name: "unsettle",
+    action: "unsettle",
+    done: "Unsettled.",
+    description: "Return a settled thread to the active list.",
+  },
+  {
+    name: "archive",
+    action: "archive",
+    done: "Archived.",
+    description: "Archive a thread: hide it from the sidebar. unarchive brings it back.",
+  },
+  {
+    name: "unarchive",
+    action: "unarchive",
+    done: "Unarchived.",
+    description: "Restore an archived thread.",
+  },
+  {
+    name: "pin",
+    action: "pin",
+    done: "Pinned.",
+    description: "Pin a thread to the top of the sidebar.",
+  },
+  { name: "unpin", action: "unpin", done: "Unpinned.", description: "Unpin a thread." },
+  {
+    name: "unsnooze",
+    action: "unsnooze",
+    done: "Unsnoozed.",
+    description: "Wake a snoozed thread now.",
+  },
+  { name: "mute", action: "mute", done: "Muted.", description: "Mute a thread's notifications." },
+  {
+    name: "unmute",
+    action: "unmute",
+    done: "Unmuted.",
+    description: "Unmute a thread's notifications.",
+  },
+  {
+    name: "mark-unread",
+    action: "mark_unread",
+    done: "Marked unread.",
+    description: "Mark a thread unread.",
+  },
+] as const;
+
+const organizeThread = Effect.fn("cli.thread.organize")(function* (
+  flags: {
+    readonly baseDir: Option.Option<string>;
+    readonly thread: string;
+    readonly json: boolean;
+  },
+  action: string,
+  done: string,
+  extra: Readonly<Record<string, unknown>> = {},
+) {
+  const threadId = yield* decodeThreadId(flags.thread);
+  yield* withThreadTools(
+    flags,
+    Effect.fn("cli.thread.organizeWithTools")(function* (tools) {
+      yield* tools.call("t3_thread_organize", { threadId, action, ...extra }, ThreadOrganizeResult);
+      if (!flags.json) return yield* Console.log(done);
+      const { thread } = yield* tools.call(
+        "t3_thread_read",
+        { threadId, limit: 1, runLimit: 1 },
+        OrchestratorMcpThreadReadResult,
+      );
+      yield* printJson({
+        threadId,
+        action,
+        status: thread.status,
+        archived: thread.archived,
+        settled: thread.settled,
+        settledAt: thread.settledAt,
+        snoozed: thread.snoozed,
+        snoozedUntil: thread.snoozedUntil,
+        pinned: thread.pinned ?? false,
+        muted: thread.notificationsMuted === true,
+      });
+    }),
+  );
+});
+
+const organizeCommands = ORGANIZE_ACTIONS.map((entry) =>
+  Command.make(entry.name, {
+    ...projectLocationFlags,
+    thread: threadArgument,
+    json: jsonFlag,
+  }).pipe(
+    Command.withDescription(entry.description),
+    Command.withHandler((flags) =>
+      organizeThread(flags, entry.action, entry.done).pipe(reportThreadErrors),
+    ),
+  ),
+);
+
+const threadSnoozeCommand = Command.make("snooze", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  until: Flag.String("until").pipe(
+    Flag.withDescription("When it wakes, as an ISO date-time such as 2026-01-02T09:00:00Z."),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Snooze a thread until a time."),
+  Command.withHandler((flags) =>
+    organizeThread(flags, "snooze", "Snoozed.", { snoozedUntil: flags.until }).pipe(
+      reportThreadErrors,
+    ),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
-  Command.withDescription("Start, message, and read threads on the running server."),
+  Command.withDescription("Start, message, read, and organize threads on the running server."),
   Command.withSubcommands([
     threadListCommand,
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
+    ...organizeCommands,
+    threadSnoozeCommand,
   ]),
 );

@@ -646,3 +646,224 @@ it.live("resolves a path inside a git worktree of the project's repository to th
     assert.deepStrictEqual(yield* resolveFrom([sample], path.join(worktree, "pkg")), sample);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+const scriptedThreadTools = Effect.fn("test.scriptedThreadTools")(function* (
+  respond: (tool: string, args: Record<string, unknown>) => Effect.Effect<unknown>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-organize-" });
+  yield* persistServerRuntimeState({
+    path: path.join(baseDir, "userdata", "server-runtime.json"),
+    state: yield* makePersistedServerRuntimeState({
+      config: { host: "127.0.0.1", devUrl: undefined },
+      port: 3_773,
+    }),
+  });
+  const calls: Array<{ readonly tool: string; readonly args: Record<string, unknown> }> = [];
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+        Effect.succeed({
+          call: (tool, args) => {
+            calls.push({ tool, args });
+            return respond(tool, args) as never;
+          },
+        }),
+      ),
+    ),
+    (spy) => Effect.sync(() => spy.mockRestore()),
+  );
+  const run = (args: ReadonlyArray<string>) =>
+    Command.runWith(threadCommand, { version: "0.0.0" })([...args, "--base-dir", baseDir]);
+  return { calls, run };
+});
+
+const projectId = ProjectId.make("project-1");
+const threadDetail = {
+  threadId,
+  projectId,
+  title: "Watchdog",
+  createdBy: "user",
+  creationSource: "web",
+  status: "idle",
+  latestRunId: runId,
+  activeRunId: null,
+  providerInstanceId: "claudeAgent",
+  model: "claude-haiku-5-5",
+  runtimeMode: "full-access",
+  interactionMode: "default",
+  linkedPullRequest: null,
+  titleRegeneration: null,
+  branch: null,
+  worktreePath: null,
+  parentThreadId: null,
+  relationshipToParent: null,
+  runCount: 1,
+  itemCount: 2,
+  pendingRequestCount: 0,
+  archived: true,
+  settled: false,
+  settledAt: null,
+  snoozed: false,
+  snoozedUntil: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+const organizeLayer = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  NetService.layer,
+  ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+);
+
+it.effect("start and send can leave the thread to settle once their turn ends", () =>
+  Effect.gen(function* () {
+    let settleFails = false;
+    const { calls, run } = yield* scriptedThreadTools((tool) => {
+      switch (tool) {
+        case "t3_project_list":
+          return Effect.succeed({
+            structuredContent: {
+              projects: [{ id: projectId, title: "Project", workspaceRoot: "/home/user/app" }],
+              nextCursor: null,
+            },
+          });
+        case "t3_thread_launch":
+          return Effect.succeed({ structuredContent: { threadId, projectId, runId } });
+        case "t3_thread_send":
+          return Effect.succeed({
+            structuredContent: {
+              threadId,
+              messageId: "message-2",
+              runId: "run-2",
+              status: "running",
+              delivery: "started",
+            },
+          });
+        case "t3_thread_settle_after_run":
+          return Effect.succeed(
+            settleFails
+              ? {
+                  isError: true,
+                  content: [{ type: "text", text: "Run run-1 is not a run of thread thread-1." }],
+                }
+              : { structuredContent: { settlesWhenTurnEnds: true } },
+          );
+        default:
+          return Effect.die(`unexpected ${tool} call`);
+      }
+    });
+    const lastJson = Effect.map(TestConsole.logLines, (lines) => JSON.parse(String(lines.at(-1))));
+
+    yield* run(["start", projectId, "Check the log", "--settle-when-done", "--json"]);
+    assert.deepStrictEqual(yield* lastJson, {
+      threadId,
+      projectId,
+      runId,
+      settlesWhenTurnEnds: true,
+    });
+    yield* run(["send", threadId, "Retry", "--fresh-context", "--settle-when-done", "--json"]);
+    assert.deepStrictEqual(yield* lastJson, {
+      threadId,
+      messageId: "message-2",
+      runId: "run-2",
+      status: "running",
+      delivery: "started",
+      settlesWhenTurnEnds: true,
+    });
+    assert.deepStrictEqual(
+      calls.filter((call) => call.tool !== "t3_project_list"),
+      [
+        { tool: "t3_thread_launch", args: calls[1]!.args },
+        { tool: "t3_thread_settle_after_run", args: { threadId, runId } },
+        {
+          tool: "t3_thread_send",
+          args: { threadId, message: "Retry", mode: "queue", freshContext: true },
+        },
+        { tool: "t3_thread_settle_after_run", args: { threadId, runId: "run-2" } },
+      ],
+    );
+
+    // The thread exists either way, so a script still gets its id before the failure.
+    settleFails = true;
+    const failed = yield* run(["start", projectId, "Check", "--settle-when-done", "--json"]).pipe(
+      Effect.flip,
+    );
+    assert.strictEqual(failed.message, "Run run-1 is not a run of thread thread-1.");
+    assert.deepStrictEqual(yield* lastJson, {
+      threadId,
+      projectId,
+      runId,
+      settlesWhenTurnEnds: true,
+    });
+  }).pipe(Effect.scoped, Effect.provide(organizeLayer)),
+);
+
+it.effect("organize commands map to t3_thread_organize and report the thread's state", () =>
+  Effect.gen(function* () {
+    const { calls, run } = yield* scriptedThreadTools((tool, args) => {
+      if (tool === "t3_thread_organize")
+        return Effect.succeed(
+          args.action === "settle"
+            ? {
+                isError: true,
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      _tag: "OrchestratorMcpFailure",
+                      code: "orchestration_error",
+                      message: "Thread thread-1 is still running. Stop it before settling.",
+                    }),
+                  },
+                ],
+              }
+            : { structuredContent: { sequence: 3 } },
+        );
+      if (tool === "t3_thread_read")
+        return Effect.succeed({
+          structuredContent: {
+            thread: threadDetail,
+            recentRuns: [],
+            items: [],
+            nextPosition: null,
+            hasMore: false,
+          },
+        });
+      return Effect.die(`unexpected ${tool} call`);
+    });
+
+    yield* run(["archive", threadId, "--json"]);
+    assert.deepStrictEqual(JSON.parse(String((yield* TestConsole.logLines).at(-1))), {
+      threadId,
+      action: "archive",
+      status: "idle",
+      archived: true,
+      settled: false,
+      settledAt: null,
+      snoozed: false,
+      snoozedUntil: null,
+      pinned: false,
+      muted: false,
+    });
+    yield* run(["mark-unread", threadId]);
+    assert.strictEqual((yield* TestConsole.logLines).at(-1), "Marked unread.");
+    yield* run(["snooze", threadId, "--until", "2026-01-02T09:00:00Z"]);
+
+    const refused = yield* run(["settle", threadId, "--json"]).pipe(Effect.flip);
+    assert.strictEqual(
+      refused.message,
+      "Thread thread-1 is still running. Stop it before settling.",
+    );
+    assert.deepStrictEqual(
+      calls.filter((call) => call.tool === "t3_thread_organize").map((call) => call.args),
+      [
+        { threadId, action: "archive" },
+        { threadId, action: "mark_unread" },
+        { threadId, action: "snooze", snoozedUntil: "2026-01-02T09:00:00Z" },
+        { threadId, action: "settle" },
+      ],
+    );
+  }).pipe(Effect.scoped, Effect.provide(organizeLayer)),
+);

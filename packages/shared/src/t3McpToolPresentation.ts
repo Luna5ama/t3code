@@ -412,6 +412,10 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_thread_search: tool(["Search", "Searching", "Searched", "thread content"], "thread-search"),
   t3_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
   t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
+  t3_thread_settle_after_run: tool(
+    ["Settle", "Settling", "Settled", "a thread after its run"],
+    "thread-organize",
+  ),
   t3_thread_set_parent: tool(["Set", "Setting", "Set", "a parent session"], "thread-update"),
   t3_thread_move: tool(["Move", "Moving", "Moved", "a thread to another project"], "thread-update"),
   t3_thread_update: tool(["Update", "Updating", "Updated", "T3 thread metadata"], "thread-update"),

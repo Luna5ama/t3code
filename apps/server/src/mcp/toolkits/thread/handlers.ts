@@ -419,6 +419,30 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }),
     ),
   ),
+  t3_thread_settle_after_run: writesThread((input) =>
+    Effect.gen(function* () {
+      const { threads, projection } = yield* readThread(input.threadId, ["runs"]);
+      if (!projection.runs.some((run) => run.id === input.runId)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Run ${input.runId} is not a run of thread ${projection.thread.id}.`,
+        });
+      }
+      yield* threads
+        .settleThread({
+          commandId: yield* newCommandId(),
+          threadId: projection.thread.id,
+          byOwnAgent: false,
+          afterRunId: input.runId,
+        })
+        .pipe(Effect.mapError(dispatchFailure));
+      return {
+        threadId: projection.thread.id,
+        runId: input.runId,
+        settlesWhenTurnEnds: true as const,
+      };
+    }),
+  ),
   t3_thread_set_parent: writesThread((input) =>
     Effect.gen(function* () {
       const { threads, projection } = yield* readThread(input.threadId);

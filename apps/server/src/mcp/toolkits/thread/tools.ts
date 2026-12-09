@@ -69,6 +69,30 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true);
 
+const ThreadSettleAfterRunTool = Tool.make("t3_thread_settle_after_run", {
+  description:
+    "Settle a thread once `runId` and the background work it started end. A failed or stopped run, or a message someone sends meanwhile, leaves the thread active.",
+  parameters: Schema.Struct({ threadId: ThreadId, runId: RunId }),
+  success: Schema.Struct({
+    threadId: ThreadId,
+    runId: RunId,
+    settlesWhenTurnEnds: Schema.Literal(true),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SecureRandom.SecureRandom,
+  ],
+})
+  .annotate(Tool.Title, "Settle a thread after a run")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  // For scripts that start a thread and walk away; an agent settles its own thread with t3_thread_organize.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
 const ThreadSetParentTool = Tool.make("t3_thread_set_parent", {
   description:
     "Nest a thread as a child session under a parent thread in the sidebar, or detach it with `parentThreadId: null`. Omit `threadId` for this thread. The child stays a full thread: open it and message it as before.",
@@ -319,6 +343,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadConfigureTool,
   ThreadTransferTool,
   ThreadOrganizeTool,
+  ThreadSettleAfterRunTool,
   ThreadSetParentTool,
   ThreadMoveTool,
   PendingRequestTool,
