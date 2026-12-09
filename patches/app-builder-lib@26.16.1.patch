@@ -13,6 +13,38 @@ index 8a3462b185b078a260483635e6d774e2ece6e269..105778c145ab63a26444179215c643a7
              try {
                  await nsisUtil_1.UninstallerReader.exec(installerPath, uninstallerPath);
              }
+diff --git a/out/util/resEdit.js b/out/util/resEdit.js
+index 7a5cbc14a9044363d360e44e1dcc5746e52064ac..a4e492f0191de24ff7187d09b8cbb51a2dda7380 100644
+--- a/out/util/resEdit.js
++++ b/out/util/resEdit.js
+@@ -29,7 +29,26 @@ async function editWindowsResources(opts) {
+         patchManifestExecutionLevel(res, opts.requestedExecutionLevel, opts.file);
+     }
+     res.outputResource(executable);
+-    await (0, promises_1.writeFile)(opts.file, Buffer.from(executable.generate()));
++    await writeFileWhenUnlocked(opts.file, Buffer.from(executable.generate()));
++}
++// Windows antivirus scans an exe right after the previous build step writes it and holds it
++// open for a few seconds; a write in that window fails with EBUSY, so retry instead of failing.
++async function writeFileWhenUnlocked(file, data) {
++    for (let attempt = 0;; attempt++) {
++        try {
++            await (0, promises_1.writeFile)(file, data);
++            return;
++        }
++        catch (error) {
++            if ((error.code !== "EBUSY" && error.code !== "EPERM") || attempt >= 120) {
++                throw error;
++            }
++            if (attempt === 0) {
++                builder_util_1.log.info({ file }, "executable is locked, waiting to edit resources");
++            }
++            await new Promise(resolve => setTimeout(resolve, 500));
++        }
++    }
+ }
+ function patchManifestExecutionLevel(res, level, file) {
+     const manifestEntry = res.entries.find(e => e.type === 24 && e.id === 1);
 diff --git a/templates/nsis/include/allowOnlyOneInstallerInstance.nsh b/templates/nsis/include/allowOnlyOneInstallerInstance.nsh
 index 7d08e55f5ddf70e51ebd965803d001561bca6d71..d26a9ddd9e3496f60f44d466aab7385872aa65d2 100644
 --- a/templates/nsis/include/allowOnlyOneInstallerInstance.nsh
