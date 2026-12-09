@@ -421,6 +421,8 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  /** Present only when the user or an agent muted this thread's notifications. */
+  notificationsMuted: Schema.optional(Schema.Literal(true)),
   /** Absent from linked environments that predate it. */
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */
@@ -498,6 +500,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  /** Present only when the user or an agent muted this thread's notifications. */
+  notificationsMuted: Schema.optional(Schema.Literal(true)),
   /** Absent from linked environments that predate it. */
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */

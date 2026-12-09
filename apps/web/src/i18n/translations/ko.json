@@ -21881,5 +21881,8 @@
   "555d5f35ece542f0": "customize layout sidebar child session subagent worker nested thread row card line hide move",
   "89a4d668b4c90436": "하위 세션 카드에 표시할 항목과 위치를 선택하세요. 변경하기 전까지는 스레드 카드와 같습니다.",
   "4859996bc9f50f7a": "하위 세션 행을 스레드 행과 같게 만들기",
-  "3f08c57287e5d484": "각 하위 세션 행에 표시할 항목과 위치를 선택하세요."
+  "3f08c57287e5d484": "각 하위 세션 행에 표시할 항목과 위치를 선택하세요.",
+  "0d4b4bcfab78fbb9": "알림을 업데이트하지 못했습니다",
+  "83f4910b9deaae96": "알림 음소거 해제",
+  "b9d2f18d8979851f": "알림 음소거"
 }

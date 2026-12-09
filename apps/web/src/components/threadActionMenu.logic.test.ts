@@ -9,6 +9,7 @@ const baseState: ThreadActionMenuState = {
   isPinned: false,
   isSettled: false,
   autoSettleEnabled: true,
+  notificationsMuted: false,
   isSnoozed: false,
   canSnoozeNow: true,
   isRegeneratingTitle: false,
@@ -17,6 +18,7 @@ const baseState: ThreadActionMenuState = {
   supports: {
     settlement: true,
     autoSettleOptOut: true,
+    notificationMute: true,
     snooze: true,
     pinning: true,
     titleRegeneration: true,
@@ -36,12 +38,14 @@ describe("buildThreadActionMenuItems", () => {
         isPinned: reversed,
         isSettled: reversed,
         isSnoozed: reversed,
+        notificationsMuted: reversed,
       });
       const expected = reversed
         ? [
             "unpin",
             "unsettle",
             "unsnooze",
+            "unmute-notifications",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -52,6 +56,7 @@ describe("buildThreadActionMenuItems", () => {
             "pin",
             "settle",
             "snooze",
+            "mute-notifications",
             "rename",
             "regenerate-title",
             "auto-settle",

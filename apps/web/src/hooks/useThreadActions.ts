@@ -332,6 +332,10 @@ export function useThreadActions() {
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
     reportFailure: false,
   });
+  const setThreadNotificationsMutedMutation = useOrchestrationCommand(
+    threadEnvironment.setNotificationsMuted,
+    { reportFailure: false },
+  );
   const reorderPinnedThreadMutation = useOrchestrationCommand(threadEnvironment.reorderPin, {
     reportFailure: false,
   });
@@ -822,6 +826,12 @@ export function useThreadActions() {
     });
   };
 
+  const setThreadNotificationsMuted = (target: ScopedThreadRef, muted: boolean) =>
+    setThreadNotificationsMutedMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, muted },
+    });
+
   const sendPin = async (target: ScopedThreadRef, opts: { orderKey?: string | null } = {}) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -1118,6 +1128,7 @@ export function useThreadActions() {
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
+    setThreadNotificationsMuted,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({
         environmentId: target.environmentId,

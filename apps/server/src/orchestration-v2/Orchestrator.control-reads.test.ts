@@ -684,6 +684,17 @@ it.effect(
         assert.ok(shell);
         assert.equal(shell.autoSettleDisabledAt == null, enabled);
       }
+      for (const muted of [true, false]) {
+        yield* orchestrator.dispatch({
+          type: "thread.notifications.set",
+          commandId: CommandId.make(`notifications-${muted}`),
+          threadId,
+          muted,
+        });
+        const shell = yield* projections.getThreadShell(threadId);
+        assert.ok(shell);
+        assert.equal(shell.notificationsMutedAt != null, muted);
+      }
       yield* sql`INSERT INTO orchestration_v2_projection_messages
       (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
       VALUES ('obsolete', ${threadId}, NULL, NULL, 'assistant', 0, ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)}, '{"obsolete":true}')`;

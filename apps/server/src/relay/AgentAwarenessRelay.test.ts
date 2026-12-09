@@ -578,6 +578,20 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("clears a muted thread's card and publishes nothing for it", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* relay.publishThread(THREAD_ID);
+      assert.notEqual(publications[0]?.state, null);
+      yield* Ref.set(currentShell, shell({ notificationsMutedAt: yield* DateTime.now }));
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.equal(publications.length, 2);
+      assert.equal(publications[1]?.state, null);
+    }),
+  );
+
   it.effect.each(["completed"] as const)(
     "publishes a tombstone when a %s thread is settled through a domain event",
     (status) =>

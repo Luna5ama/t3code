@@ -1190,6 +1190,10 @@ function ThreadListRowView(props: ThreadRowData) {
       case "auto-settle:disabled":
         void Actions.setThreadAutoSettle(thread, false);
         return;
+      case "mute-notifications":
+      case "unmute-notifications":
+        void Actions.setThreadNotificationsMuted(thread, id === "mute-notifications");
+        return;
       case "move-up":
         void Actions.moveThread(thread, "up");
         return;
@@ -1296,6 +1300,7 @@ function ThreadListRowView(props: ThreadRowData) {
         thread.worktreePath !== null &&
         project?.isScratch === true &&
         config?.environment.capabilities.threadProjectFromScratch === true,
+      notificationMuteSupported: config?.environment.capabilities.threadNotificationMute === true,
       resolve: m,
     });
     return triageOnly ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id)) : menu;
@@ -1651,6 +1656,7 @@ function threadRowMenu(input: {
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
   readonly canTurnIntoProject: boolean;
+  readonly notificationMuteSupported: boolean;
   readonly resolve: MessageResolver;
 }): MenuEntry[] {
   const { thread, context, resolve: m } = input;
@@ -1757,6 +1763,17 @@ function threadRowMenu(input: {
         },
       ]
     : [];
+  const notifications: RowMenuAction[] = input.notificationMuteSupported
+    ? [
+        thread.notificationsMutedAt != null
+          ? { id: "unmute-notifications", title: m(msg("Unmute notifications")), image: "bell" }
+          : {
+              id: "mute-notifications",
+              title: m(msg("Mute notifications")),
+              image: "bell.slash",
+            },
+      ]
+    : [];
   const title: RowMenuAction[] = [
     {
       id: "rename",
@@ -1796,7 +1813,7 @@ function threadRowMenu(input: {
       direct: [...direct, { id: "unsnooze", title: m(msg("Wake thread")), image: "clock" }],
       reorder: [],
       pin: [],
-      secondary: [...title, ...autoSettle, ARCHIVE, DELETE],
+      secondary: [...title, ...autoSettle, ...notifications, ARCHIVE, DELETE],
     });
   }
   if (!context.settlementSupported) {
@@ -1814,7 +1831,7 @@ function threadRowMenu(input: {
       ],
       reorder: reorder.filter((action) => action.id !== "move-up" && action.id !== "move-down"),
       pin,
-      secondary: [...title, ...autoSettle, ARCHIVE, DELETE],
+      secondary: [...title, ...autoSettle, ...notifications, ARCHIVE, DELETE],
     });
   }
   const snooze = input.snoozeSecondary
@@ -1838,7 +1855,7 @@ function threadRowMenu(input: {
     ],
     reorder,
     pin,
-    secondary: [...title, ...autoSettle, ARCHIVE, DELETE],
+    secondary: [...title, ...autoSettle, ...notifications, ARCHIVE, DELETE],
   });
   // The snooze submenu lists the same choices as the swipe's.
   return entries.map((entry) =>

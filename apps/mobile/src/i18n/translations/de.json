@@ -13942,5 +13942,9 @@
   "ee904ce2d9eb12e8": "Dieses Bild konnte nicht geladen werden.",
   "3b4425712658dc07": "Erlaube T3 Code in den Einstellungen, Fotos hinzuzufügen.",
   "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
-  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung."
+  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung.",
+  "1460e727aca3aa91": "Benachrichtigungen konnten nicht aktualisiert werden",
+  "a50c9eed813900e8": "Die Benachrichtigungseinstellung konnte nicht geändert werden.",
+  "83f4910b9deaae96": "Benachrichtigungen wieder aktivieren",
+  "b9d2f18d8979851f": "Benachrichtigungen stummschalten"
 }

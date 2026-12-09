@@ -163,6 +163,7 @@ export function startThreadNotifications(
   ) => {
     const { thread, status } = state;
     if (
+      state.raw.notificationsMutedAt != null ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
         .has(threadKey({ environmentId, threadId: thread.id }))

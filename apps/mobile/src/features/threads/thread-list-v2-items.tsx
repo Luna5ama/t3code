@@ -13,6 +13,7 @@ import {
 import { RowPressable } from "../../components/ui/RowPressable";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentServerConfigsAtom } from "../../state/server";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -1269,6 +1270,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
+  const setNotificationsMuted = useAtomCommand(threadEnvironment.setNotificationsMuted);
   const handleAcknowledgeWoke = useCallback(() => {
     if (selectionMode) {
       onToggleMultiSelect?.(thread);
@@ -1454,6 +1456,25 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : [],
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
+  const notificationMuteSupported =
+    appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)?.environment
+      .capabilities.threadNotificationMute === true;
+  const notificationsMuted = thread.notificationsMutedAt != null;
+  const notificationMenuItems = useMemo<MenuAction[]>(
+    () =>
+      notificationMuteSupported
+        ? [
+            notificationsMuted
+              ? { id: "unmute-notifications", title: gt`Unmute notifications`, image: "bell" }
+              : {
+                  id: "mute-notifications",
+                  title: gt`Mute notifications`,
+                  image: "bell.slash",
+                },
+          ]
+        : [],
+    [gt, notificationMuteSupported, notificationsMuted],
+  );
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
   const titleMenuItems = useMemo<MenuAction[]>(
     () => [
@@ -1555,6 +1576,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           secondary: [
             ...titleMenuItems,
             ...autoSettleMenuItems,
+            ...notificationMenuItems,
             localized(LEGACY_MENU_ACTIONS[0]!),
             localized(SNOOZED_MENU_ACTIONS[1]!),
           ],
@@ -1586,6 +1608,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           secondary: [
             ...titleMenuItems,
             ...autoSettleMenuItems,
+            ...notificationMenuItems,
             localized(LEGACY_MENU_ACTIONS[0]!),
             localized(SLIM_MENU_ACTIONS[1]!),
           ],
@@ -1615,6 +1638,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         secondary: [
           ...titleMenuItems,
           ...autoSettleMenuItems,
+          ...notificationMenuItems,
           localized(LEGACY_MENU_ACTIONS[0]!),
           localized(CARD_MENU_ACTIONS[1]!),
         ],
@@ -1623,6 +1647,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     );
   }, [
     autoSettleMenuItems,
+    notificationMenuItems,
     canShareWithGuest,
     canContinueElsewhere,
     canMoveWorkspace,
@@ -1654,6 +1679,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "unpin") handleUnpin();
       if (nativeEvent.event === "auto-settle:enabled") handleSetAutoSettle(true);
       if (nativeEvent.event === "auto-settle:disabled") handleSetAutoSettle(false);
+      if (
+        nativeEvent.event === "mute-notifications" ||
+        nativeEvent.event === "unmute-notifications"
+      ) {
+        void setNotificationsMuted({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.id, muted: nativeEvent.event === "mute-notifications" },
+        });
+      }
       if (nativeEvent.event === "arrange") appAtomRegistry.set(threadArrangementOpenAtom, true);
       if (nativeEvent.event === "move-up") handleMoveUp();
       if (nativeEvent.event === "move-down") handleMoveDown();
@@ -1741,6 +1775,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       handleUnsettle,
       handleUnsnooze,
       markThreadUnread,
+      setNotificationsMuted,
       setCustomSnoozeOpen,
       snoozePresets,
       props.snoozePresets,

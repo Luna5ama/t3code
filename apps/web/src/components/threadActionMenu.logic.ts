@@ -20,6 +20,8 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | "mute-notifications"
+  | "unmute-notifications"
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -113,6 +115,7 @@ export interface ThreadActionMenuState {
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
+  readonly notificationsMuted: boolean;
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
@@ -123,6 +126,7 @@ export interface ThreadActionMenuState {
   readonly supports: {
     readonly settlement: boolean;
     readonly autoSettleOptOut: boolean;
+    readonly notificationMute: boolean;
     readonly snooze: boolean;
     readonly pinning: boolean;
     readonly titleRegeneration: boolean;
@@ -233,6 +237,21 @@ export function buildThreadActionMenuItems(
                     separatorBefore: state.snoozePresets.length > 0,
                   },
                 ],
+              },
+        ]
+      : []),
+    ...(state.supports.notificationMute
+      ? [
+          state.notificationsMuted
+            ? {
+                id: "unmute-notifications" as const,
+                label: resolve(msg("Unmute notifications")),
+                icon: "bell",
+              }
+            : {
+                id: "mute-notifications" as const,
+                label: resolve(msg("Mute notifications")),
+                icon: "bell-off",
               },
         ]
       : []),

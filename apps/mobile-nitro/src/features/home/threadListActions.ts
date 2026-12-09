@@ -641,6 +641,25 @@ export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
   return true;
 }
 
+export async function setThreadNotificationsMuted(input: Thread, muted: boolean) {
+  const thread = liveThread(input);
+  impactHaptic();
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.setNotificationsMuted,
+    { environmentId: thread.environmentId, input: { threadId: thread.id, muted } },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure") {
+    alert(
+      m(msg("Could not update notifications")),
+      failureText(result.cause, m(msg("The notification setting could not be changed."))),
+    );
+    return false;
+  }
+  return true;
+}
+
 const titleRegenerationsInFlight = new Set<string>();
 
 export async function regenerateThreadTitle(input: Thread) {

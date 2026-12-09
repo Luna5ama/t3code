@@ -22772,5 +22772,8 @@
   "555d5f35ece542f0": "customize layout sidebar child session subagent worker nested thread row card line hide move",
   "89a4d668b4c90436": "Choose what child session cards show, and where. Until you change them, they match thread cards.",
   "4859996bc9f50f7a": "Make child session rows match thread rows",
-  "3f08c57287e5d484": "Choose what each child session row shows, and where."
+  "3f08c57287e5d484": "Choose what each child session row shows, and where.",
+  "0d4b4bcfab78fbb9": "Failed to update notifications",
+  "83f4910b9deaae96": "Unmute notifications",
+  "b9d2f18d8979851f": "Mute notifications"
 }

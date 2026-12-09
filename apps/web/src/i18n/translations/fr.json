@@ -23169,5 +23169,8 @@
   "555d5f35ece542f0": "customize layout sidebar child session subagent worker nested thread row card line hide move",
   "89a4d668b4c90436": "Choisissez ce que les cartes des sous-sessions affichent, et où. Tant que vous ne les modifiez pas, elles suivent les cartes de fils.",
   "4859996bc9f50f7a": "Aligner les lignes des sous-sessions sur celles des fils",
-  "3f08c57287e5d484": "Choisissez ce que chaque ligne de sous-session affiche, et où."
+  "3f08c57287e5d484": "Choisissez ce que chaque ligne de sous-session affiche, et où.",
+  "0d4b4bcfab78fbb9": "Impossible de mettre à jour les notifications",
+  "83f4910b9deaae96": "Réactiver les notifications",
+  "b9d2f18d8979851f": "Mettre les notifications en sourdine"
 }

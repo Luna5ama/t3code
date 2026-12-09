@@ -682,6 +682,20 @@ export const setThreadAutoSettle = Effect.fn("EnvironmentCommands.setThreadAutoS
   });
 });
 
+export interface SetThreadNotificationsMutedInput extends ThreadCommandInput {
+  readonly muted: boolean;
+}
+export const setThreadNotificationsMuted = Effect.fn(
+  "EnvironmentCommands.setThreadNotificationsMuted",
+)(function* (input: SetThreadNotificationsMutedInput) {
+  return yield* dispatch({
+    type: "thread.notifications.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    muted: input.muted,
+  });
+});
+
 export const reorderPinnedThread = Effect.fn("EnvironmentCommands.reorderPinnedThread")(function* (
   input: ReorderPinnedThreadInput,
 ) {

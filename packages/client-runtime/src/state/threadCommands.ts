@@ -60,6 +60,7 @@ import {
   reorderPinnedThread,
   reorderActiveThread,
   setThreadAutoSettle,
+  setThreadNotificationsMuted,
   settleThread,
   snoozeThread,
   startThreadTurn,
@@ -352,6 +353,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setAutoSettle: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-auto-settle",
       execute: withShellReceipt(setThreadAutoSettle),
+      scheduler,
+      concurrency,
+    }),
+    setNotificationsMuted: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-notifications-muted",
+      execute: withShellReceipt(setThreadNotificationsMuted),
       scheduler,
       concurrency,
     }),
@@ -701,6 +708,13 @@ export function createThreadEnvironmentAtoms<R, E>(
       ...thread,
       autoSettleDisabledAt: input.enabled ? null : (thread.autoSettleDisabledAt ?? now),
     })),
+    setNotificationsMuted: optimistic.wrap(
+      commands.setNotificationsMuted,
+      (thread, input, now) => ({
+        ...thread,
+        notificationsMutedAt: input.muted ? (thread.notificationsMutedAt ?? now) : null,
+      }),
+    ),
     pin: optimistic.wrap(commands.pin, (thread, input, now) => ({
       ...thread,
       pinnedAt: thread.pinnedAt ?? now,
