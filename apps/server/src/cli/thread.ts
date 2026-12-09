@@ -967,11 +967,11 @@ const settleWhenDoneFlag = Flag.Boolean("settle-when-done").pipe(
 const settleAfterRun = Effect.fn("cli.thread.settleAfterRun")(function* (
   tools: ThreadTools,
   input: { readonly threadId: ThreadId; readonly runId: RunId },
-  printStarted: Effect.Effect<void>,
+  printStarted: (settles: boolean) => Effect.Effect<void>,
 ) {
   yield* tools
     .call("t3_thread_settle_after_run", input, SettleAfterRunResult)
-    .pipe(Effect.tapError(() => printStarted));
+    .pipe(Effect.tapError(() => printStarted(false)));
 });
 
 const messageArgument = Argument.String("message").pipe(
@@ -1098,9 +1098,10 @@ const threadStartCommand = Command.make("start", {
             ThreadLaunchResult,
           );
           const settles = flags.settleWhenDone && launched.runId !== null;
-          const printLaunched = flags.json
-            ? printJson({ ...launched, ...(settles ? { settlesWhenTurnEnds: true } : {}) })
-            : Console.log(launched.threadId);
+          const printLaunched = (settlesWhenTurnEnds: boolean) =>
+            flags.json
+              ? printJson({ ...launched, ...(settles ? { settlesWhenTurnEnds } : {}) })
+              : Console.log(launched.threadId);
           if (settles && launched.runId !== null) {
             yield* settleAfterRun(
               tools,
@@ -1117,7 +1118,7 @@ const threadStartCommand = Command.make("start", {
               followWakes: true,
             });
           }
-          yield* printLaunched;
+          yield* printLaunched(true);
         }),
       );
     }).pipe(reportThreadErrors),
@@ -1163,9 +1164,10 @@ const threadSendCommand = Command.make("send", {
             },
             OrchestratorMcpThreadSendResult,
           );
-          const printSent = flags.json
-            ? printJson({ ...sent, ...(flags.settleWhenDone ? { settlesWhenTurnEnds: true } : {}) })
-            : Console.log(sent.delivery === "queued" ? "Queued." : "Sent.");
+          const printSent = (settlesWhenTurnEnds: boolean) =>
+            flags.json
+              ? printJson({ ...sent, ...(flags.settleWhenDone ? { settlesWhenTurnEnds } : {}) })
+              : Console.log(sent.delivery === "queued" ? "Queued." : "Sent.");
           if (flags.settleWhenDone) {
             yield* settleAfterRun(tools, { threadId, runId: sent.runId }, printSent);
           }
@@ -1177,7 +1179,7 @@ const threadSendCommand = Command.make("send", {
               followWakes,
             });
           }
-          yield* printSent;
+          yield* printSent(true);
         }),
       );
     }).pipe(reportThreadErrors),

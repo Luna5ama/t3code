@@ -795,7 +795,7 @@ it.effect("start and send can leave the thread to settle once their turn ends", 
       threadId,
       projectId,
       runId,
-      settlesWhenTurnEnds: true,
+      settlesWhenTurnEnds: false,
     });
   }).pipe(Effect.scoped, Effect.provide(organizeLayer)),
 );
