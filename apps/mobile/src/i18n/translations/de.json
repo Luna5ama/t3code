@@ -4047,6 +4047,14 @@
   "ad023fae4ab1cca4": "Schnell",
   "7bb15878b4ca3ccb": "Ultraschnell",
   "6c9aa89730dc32f3": "Nach Modell",
+  "b5aa74b93bf65bae": "Nach Sitzung",
+  "410f0dd10c1b1d3a": [
+    "Die ",
+    ["shown"],
+    " größten von ",
+    ["total"],
+    " Sitzungen werden angezeigt."
+  ],
   "fa9f7f538b97854d": [["share"], " der Tokens · keine bekannten Preise"],
   "c6cd87704b0dea55": ["keine bekannten Tarife · ", ["tokens"], " Tokens"],
   "2f3938b87c64406c": "Ohne Preis",

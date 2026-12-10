@@ -3,6 +3,7 @@ import {
   type EnvironmentId,
   type UsageBucket,
   type UsageProviderKind,
+  type UsageSession,
   type UsageSource,
   type UsageSourceFingerprint,
   type UsageSummary,
@@ -41,6 +42,29 @@ export interface ModelTotals {
 /** When every record lacks rates, costUsd is unknown and must not be displayed as a dollar figure. */
 export function isModelCostUnknown(model: ModelTotals): boolean {
   return model.records > 0 && model.unpricedRecords >= model.records;
+}
+
+export interface SessionModelTotals {
+  readonly model: string;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly records: number;
+  readonly unpricedRecords: number;
+}
+
+export interface SessionTotals {
+  readonly environmentId: EnvironmentId;
+  readonly provider: UsageProviderKind;
+  readonly sessionId: string;
+  readonly threadId: UsageSession["threadId"];
+  /** The T3 thread's title, else the name the provider gave the session. */
+  readonly title: string | undefined;
+  readonly models: readonly SessionModelTotals[];
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly records: number;
+  readonly unpricedRecords: number;
+  readonly lastAt: string;
 }
 
 export interface DailyTotals {
@@ -98,6 +122,8 @@ export interface MergedUsage {
   readonly sessions: number;
   readonly providers: readonly ProviderTotals[];
   readonly models: readonly ModelTotals[];
+  /** The largest sessions each environment reported, so not every session in `sessions`. */
+  readonly sessionTotals: readonly SessionTotals[];
   readonly daily: readonly DailyTotals[];
   readonly hourly: readonly HourlyTotals[];
   readonly costQuality: CostQuality;
@@ -251,6 +277,7 @@ function ownedContribution(
   sourceKey: (fingerprint: UsageSourceFingerprint) => string,
 ): {
   readonly buckets: readonly UsageBucket[];
+  readonly sessions: readonly UsageSession[];
   readonly sessionsByProvider: ReadonlyMap<UsageProviderKind, number>;
 } {
   const ownedProviders = new Set<UsageProviderKind>();
@@ -281,8 +308,23 @@ function ownedContribution(
           ? ownedProviders.has(bucket.provider)
           : ownedSources.has(`${bucket.provider}\u0000${bucket.sourcePath}`)),
     ),
+    sessions: (environment.summary.sessions ?? []).filter((session) =>
+      session.sourcePath === undefined
+        ? ownedProviders.has(session.provider)
+        : ownedSources.has(`${session.provider}\u0000${session.sourcePath}`),
+    ),
     sessionsByProvider,
   };
+}
+
+function tokenTotal(totals: UsageTokenTotals): number {
+  // reasoningTokens is a subset of outputTokens and must not be added again.
+  return (
+    totals.uncachedInputTokens +
+    totals.cachedInputTokens +
+    totals.cacheCreationTokens +
+    totals.outputTokens
+  );
 }
 
 function bucketTokens(bucket: UsageBucket): number {
@@ -311,6 +353,7 @@ const EMPTY_MERGED: MergedUsage = {
   sessions: 0,
   providers: [],
   models: [],
+  sessionTotals: [],
   daily: [],
   hourly: [],
   costQuality: {
@@ -412,9 +455,14 @@ export function mergeUsage(
     }
   >();
   const contributingEnvironments: EnvironmentId[] = [];
+  const sessionTotals = new Map<string, SessionTotals>();
 
   for (const environment of current) {
-    const { buckets, sessionsByProvider } = ownedContribution(
+    const {
+      buckets,
+      sessions: ownedSessions,
+      sessionsByProvider,
+    } = ownedContribution(
       environment,
       ownerScanByFingerprint,
       supplementalBucketsByEnvironment.get(environment.environmentId) ?? new Set(),
@@ -422,6 +470,30 @@ export function mergeUsage(
       sourceKey,
     );
     if (buckets.length > 0) contributingEnvironments.push(environment.environmentId);
+
+    for (const session of ownedSessions) {
+      const key = `${session.provider}\u0000${session.sessionId}`;
+      if (sessionTotals.has(key)) continue;
+      sessionTotals.set(key, {
+        environmentId: environment.environmentId,
+        provider: session.provider,
+        sessionId: session.sessionId,
+        threadId: session.threadId,
+        title: session.threadTitle ?? session.title,
+        models: session.models.map((model) => ({
+          model: model.model,
+          costUsd: model.costUsd,
+          totalTokens: tokenTotal(model.totals),
+          records: model.records,
+          unpricedRecords: model.unpricedRecords,
+        })),
+        costUsd: session.costUsd,
+        totalTokens: tokenTotal(session.totals),
+        records: session.records,
+        unpricedRecords: session.unpricedRecords,
+        lastAt: session.lastAt,
+      });
+    }
 
     for (const [providerKind, providerSessions] of sessionsByProvider) {
       sessions += providerSessions;
@@ -593,6 +665,9 @@ export function mergeUsage(
     sessions,
     providers,
     models,
+    sessionTotals: [...sessionTotals.values()].sort(
+      (a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens,
+    ),
     daily,
     hourly,
     costQuality: {

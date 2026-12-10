@@ -10,6 +10,7 @@ import {
   USAGE_CONTRACT_VERSION,
   type ServerSettings as ServerSettingsValue,
   type UsageProviderKind,
+  type UsageSession,
   type UsageSource,
   type UsagePricing,
   UsageSummary,
@@ -39,6 +40,7 @@ import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
+import * as UsageSessionThreads from "./UsageSessionThreads.ts";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -334,6 +336,41 @@ export const make = Effect.gen(function* () {
     });
   const hostname = yield* HostProcess.Hostname;
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
+  const sessionThreads = yield* UsageSessionThreads.UsageSessionThreads;
+
+  const nameSessions = Effect.fn("UsageService.nameSessions")(function* (
+    sessions: readonly UsageSession[],
+  ) {
+    const groups = new Map<
+      string,
+      { readonly provider: UsageProviderKind; readonly dir: string; readonly ids: string[] }
+    >();
+    for (const session of sessions) {
+      if (session.sourcePath === undefined) continue;
+      const key = `${session.provider}\u0000${session.sourcePath}`;
+      const group = groups.get(key) ?? {
+        provider: session.provider,
+        dir: session.sourcePath,
+        ids: [],
+      };
+      group.ids.push(session.sessionId);
+      groups.set(key, group);
+    }
+    const titles = new Map<string, string>();
+    for (const { provider, dir, ids } of groups.values()) {
+      const reader = transcriptReaders.find((entry) => entry.reader.provider === provider)?.reader;
+      if (reader?.sessionTitles === undefined) continue;
+      const found = yield* reader
+        .sessionTitles(dir, ids)
+        .pipe(Effect.provideContext(readerContext));
+      for (const [id, title] of found) titles.set(`${provider}\u0000${id}`, title);
+    }
+    if (titles.size === 0) return sessions;
+    return sessions.map((session) => {
+      const title = titles.get(`${session.provider}\u0000${session.sessionId}`);
+      return title === undefined ? session : { ...session, title };
+    });
+  });
 
   const fileCache: ScanCache = new Map();
   let fileCacheVersion = 0;
@@ -1036,6 +1073,8 @@ export const make = Effect.gen(function* () {
         ratesCacheMtimeMs: saved.ratesCacheMtimeMs,
       };
       for (const entry of saved.entries) {
+        // Saved before per-session usage; a rescan fills the sessions in.
+        if (entry.summary.sessions === undefined) continue;
         if (!persistedSummaries.has(entry.key)) {
           persistedSummaries.set(entry.key, {
             summary: entry.summary,
@@ -1691,7 +1730,9 @@ export const make = Effect.gen(function* () {
                 ...saved,
                 sources: markedSources,
                 scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
-                revision: saved.revision ?? computeUsageSummaryRevision(input, saved.buckets),
+                revision:
+                  saved.revision ??
+                  computeUsageSummaryRevision(input, saved.buckets, saved.sessions ?? []),
               },
               fromMemory: true,
             };
@@ -2268,7 +2309,8 @@ export const make = Effect.gen(function* () {
     const pendingAccessRequests = yield* accessRequests(settings).pipe(
       Effect.provideContext(readerContext),
     );
-    const revision = computeUsageSummaryRevision(input, aggregated.buckets);
+    const sessions = yield* nameSessions(aggregated.sessions);
+    const revision = computeUsageSummaryRevision(input, aggregated.buckets, sessions);
 
     const summary = {
       contractVersion: USAGE_CONTRACT_VERSION,
@@ -2278,6 +2320,7 @@ export const make = Effect.gen(function* () {
       untilDay: input.untilDay,
       buckets: aggregated.buckets,
       sources,
+      sessions,
       pricing: summaryPricing,
       scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
@@ -2383,9 +2426,9 @@ export const make = Effect.gen(function* () {
       summary.revision !== undefined &&
       ifRevision === summary.revision
     ) {
-      return { ...summary, buckets: [], notModified: true } satisfies UsageSummary;
+      return { ...summary, buckets: [], sessions: [], notModified: true } satisfies UsageSummary;
     }
-    return summary;
+    return yield* sessionThreads.attach(summary);
   });
 
   return { readSummary, refreshRates, awaitPersisted } as const;
@@ -2393,7 +2436,11 @@ export const make = Effect.gen(function* () {
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-function computeUsageSummaryRevision(input: UsageSummaryInput, buckets: unknown): string {
+function computeUsageSummaryRevision(
+  input: UsageSummaryInput,
+  buckets: unknown,
+  sessions: unknown,
+): string {
   return NodeCrypto.createHash("sha256")
     .update(
       encodeRevisionPayload([
@@ -2406,6 +2453,7 @@ function computeUsageSummaryRevision(input: UsageSummaryInput, buckets: unknown)
         input.untilTime ?? null,
         input.modelFilter ?? null,
         buckets,
+        sessions,
       ]),
     )
     .digest("base64url");

@@ -4073,6 +4073,8 @@
   "ad023fae4ab1cca4": "Rápida",
   "7bb15878b4ca3ccb": "Ultrarrápida",
   "6c9aa89730dc32f3": "Por modelo",
+  "b5aa74b93bf65bae": "Por sesión",
+  "410f0dd10c1b1d3a": ["Se muestran las ", ["shown"], " sesiones más grandes de ", ["total"], "."],
   "fa9f7f538b97854d": [["share"], " de los tokens · sin tarifas conocidas"],
   "c6cd87704b0dea55": ["sin tarifas conocidas · ", ["tokens"], " tokens"],
   "2f3938b87c64406c": "Sin precio",

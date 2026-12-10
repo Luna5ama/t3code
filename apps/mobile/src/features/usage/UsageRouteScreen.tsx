@@ -36,7 +36,7 @@ import {
   type Msg,
 } from "gt-react-native";
 import { use, useRef, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -423,6 +423,7 @@ function UsageScreen(props: {
                         />
                         <CostSection merged={merged} wide={wide} />
                         <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
+                        <SessionsSection merged={merged} metric={metric} />
                       </UsageUpdating>
                     </>
                   )}
@@ -952,6 +953,100 @@ function ModelsSection(props: {
           </View>
         ))}
       </View>
+    </SettingsSection>
+  );
+}
+
+const MOBILE_SESSION_LIMIT = 20;
+
+function SessionsSection(props: {
+  readonly merged: MergedUsage;
+  readonly metric: UsageChartMetric;
+}) {
+  const { merged, metric } = props;
+  const colors = useProviderColors();
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  if (merged.sessionTotals.length === 0) return null;
+
+  const byMetric = <T extends { readonly costUsd: number; readonly totalTokens: number }>(
+    a: T,
+    b: T,
+  ) =>
+    metric === "cost"
+      ? b.costUsd - a.costUsd || b.totalTokens - a.totalTokens
+      : b.totalTokens - a.totalTokens || b.costUsd - a.costUsd;
+  // Hermes lacks toSorted.
+  const ordered = [...merged.sessionTotals].sort(byMetric).slice(0, MOBILE_SESSION_LIMIT);
+  const figure = (entry: {
+    readonly costUsd: number;
+    readonly totalTokens: number;
+    readonly records: number;
+    readonly unpricedRecords: number;
+  }) =>
+    metric === "tokens"
+      ? formatTokens(entry.totalTokens, locale)
+      : entry.records > 0 && entry.unpricedRecords >= entry.records
+        ? gt({ context: "model with no known price" })`Unpriced`
+        : formatUsd(entry.costUsd, locale);
+
+  return (
+    <SettingsSection title={gt`By session`}>
+      {ordered.map((session, index) => {
+        const key = `${session.provider}:${session.sessionId}`;
+        const open = expanded.has(key);
+        return (
+          <View key={key} className={cn(index > 0 && "border-t border-border-subtle")}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open }}
+              onPress={() =>
+                setExpanded((current) => {
+                  const next = new Set(current);
+                  if (!next.delete(key)) next.add(key);
+                  return next;
+                })
+              }
+              className="flex-row items-center gap-3 p-4"
+            >
+              <View
+                className="size-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: colors[session.provider] }}
+              />
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-base text-foreground" numberOfLines={1}>
+                  {session.title ?? session.sessionId}
+                </Text>
+                <Text className="text-sm text-foreground-muted" numberOfLines={1}>
+                  {session.models.map((model) => model.model).join(", ")}
+                </Text>
+              </View>
+              <Text className="text-base tabular-nums text-foreground">{figure(session)}</Text>
+            </Pressable>
+            {open
+              ? [...session.models].sort(byMetric).map((model) => (
+                  <View key={model.model} className="flex-row items-center gap-3 px-4 pb-3 pl-9.5">
+                    <Text
+                      className="min-w-0 flex-1 text-sm text-foreground-muted"
+                      numberOfLines={1}
+                    >
+                      {model.model}
+                    </Text>
+                    <Text className="text-sm tabular-nums text-foreground-muted">
+                      {figure(model)}
+                    </Text>
+                  </View>
+                ))
+              : null}
+          </View>
+        );
+      })}
+      {merged.sessions > ordered.length ? (
+        <Text className="border-t border-border-subtle p-4 text-sm text-foreground-muted">
+          {gt`Showing the ${{ shown: formatCount(ordered.length, locale) }} largest of ${{ total: formatCount(merged.sessions, locale) }} sessions.`}
+        </Text>
+      ) : null}
     </SettingsSection>
   );
 }

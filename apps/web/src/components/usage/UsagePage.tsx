@@ -10,9 +10,18 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CircleAlertIcon,
+  InfoIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
@@ -29,6 +38,7 @@ import {
   type DailyTotals,
   type HourlyTotals,
   type MergedUsage,
+  type SessionTotals,
 } from "@t3tools/shared/usageMerge";
 
 import { cn } from "../../lib/utils";
@@ -40,6 +50,7 @@ import {
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
@@ -651,7 +662,7 @@ function UsageOverview({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+  const [breakdown, setBreakdown] = useState<"model" | "session" | "time">("model");
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -924,12 +935,15 @@ function UsageOverview({
             value={[breakdown]}
             onValueChange={(next) => {
               const value = next[0];
-              if (value === "model" || value === "time") setBreakdown(value);
+              if (value === "model" || value === "session" || value === "time") {
+                setBreakdown(value);
+              }
             }}
           >
             {(
               [
                 { value: "model", label: gt`Model` },
+                { value: "session", label: gt({ context: "usage breakdown" })`Session` },
                 { value: "time", label: shownHourly ? gt`Hour` : gt`Day` },
               ] as const
             ).map((option) => (
@@ -940,7 +954,16 @@ function UsageOverview({
           </ToggleGroup>
         </div>
 
-        {breakdown === "model" ? (
+        {breakdown === "session" ? (
+          <UsageSessionTable
+            sessions={merged.sessionTotals}
+            totalSessions={merged.sessions}
+            metric={metric}
+            timeZone={shownWindow.timeZone}
+            hour12={hour12}
+            loadingProviders={loadingProviders}
+          />
+        ) : breakdown === "model" ? (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-right text-xs text-muted-foreground">
@@ -1114,6 +1137,236 @@ function UsageOverview({
         )}
       </section>
     </div>
+  );
+}
+
+function UsageSessionTable({
+  sessions,
+  totalSessions,
+  metric,
+  timeZone,
+  hour12,
+  loadingProviders,
+}: {
+  readonly sessions: readonly SessionTotals[];
+  readonly totalSessions: number;
+  readonly metric: "tokens" | "cost";
+  readonly timeZone: string;
+  readonly hour12: boolean;
+  readonly loadingProviders: ReadonlySet<UsageProviderKind>;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const ordered =
+    metric === "tokens"
+      ? sessions.toSorted((a, b) => b.totalTokens - a.totalTokens || b.costUsd - a.costUsd)
+      : sessions;
+  const value = (session: SessionTotals) =>
+    metric === "tokens" ? session.totalTokens : session.costUsd;
+  const peak = ordered.reduce((max, session) => Math.max(max, value(session)), 0);
+  const hidden = totalSessions - sessions.length;
+  const toggle = (key: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  return (
+    <div className="flex flex-col gap-2">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border text-right text-xs text-muted-foreground">
+            <th className="py-2 pr-3 pl-2 text-left font-normal">#</th>
+            <th className="w-full py-2 text-left font-normal">
+              <T context="usage breakdown">Session</T>
+            </th>
+            <th className="py-2 pl-6 font-normal">
+              <T>Cost</T>
+            </th>
+            <th className="py-2 pr-2 pl-6 font-normal">
+              <T>Tokens</T>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {ordered.length === 0 ? (
+            <tr>
+              <td colSpan={4} className="py-6 text-center text-muted-foreground">
+                {totalSessions > 0 ? (
+                  <T>Update T3 Code on this environment to see usage by session.</T>
+                ) : (
+                  <T>No activity in this window.</T>
+                )}
+              </td>
+            </tr>
+          ) : (
+            ordered.map((session, index) => {
+              const key = `${session.provider}:${session.sessionId}`;
+              return (
+                <UsageSessionRows
+                  key={key}
+                  session={session}
+                  index={index}
+                  value={value(session)}
+                  peak={peak}
+                  metric={metric}
+                  timeZone={timeZone}
+                  hour12={hour12}
+                  loading={loadingProviders.has(session.provider)}
+                  expanded={expanded.has(key)}
+                  onToggle={() => toggle(key)}
+                />
+              );
+            })
+          )}
+        </tbody>
+      </table>
+      {hidden > 0 && sessions.length > 0 ? (
+        <p className="px-2 text-xs text-muted-foreground">
+          {gt`Showing the ${{ shown: formatCount(sessions.length, locale) }} largest of ${{ total: formatCount(totalSessions, locale) }} sessions.`}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function UsageSessionRows({
+  session,
+  index,
+  value,
+  peak,
+  metric,
+  timeZone,
+  hour12,
+  loading,
+  expanded,
+  onToggle,
+}: {
+  readonly session: SessionTotals;
+  readonly index: number;
+  readonly value: number;
+  readonly peak: number;
+  readonly metric: "tokens" | "cost";
+  readonly timeZone: string;
+  readonly hour12: boolean;
+  readonly loading: boolean;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const rowFigures = figureClass(loading);
+  const hasBar = value > 0 && peak > 0;
+  const threadId = session.threadId;
+  const models =
+    metric === "tokens"
+      ? session.models.toSorted((a, b) => b.totalTokens - a.totalTokens)
+      : session.models;
+  const unpriced = (entry: { readonly records: number; readonly unpricedRecords: number }) =>
+    entry.records > 0 && entry.unpricedRecords >= entry.records;
+  const details = [
+    session.title === undefined ? null : session.sessionId,
+    formatDateTimeShort(session.lastAt, timeZone, hour12, locale),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+
+  return (
+    <>
+      <tr
+        className={cn(
+          "relative text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50",
+          !expanded && "border-b border-border/50",
+        )}
+      >
+        <td className="py-2.5 pr-3 pl-2 align-top text-left text-xs">{index + 1}</td>
+        <td className="max-w-0 py-2.5 text-left">
+          <div className="flex min-w-0 items-center gap-2 text-foreground">
+            <button
+              type="button"
+              aria-expanded={expanded}
+              onClick={onToggle}
+              className="flex min-w-0 items-center gap-2 text-left outline-none after:absolute after:inset-0"
+            >
+              <ChevronRightIcon
+                aria-hidden
+                className={cn(
+                  "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                  expanded && "rotate-90",
+                )}
+              />
+              <ProviderMark provider={session.provider} className="size-3.5 shrink-0" />
+              <span className="truncate">{session.title ?? session.sessionId}</span>
+            </button>
+            {threadId === undefined ? null : (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt`Open thread`}
+                className="relative z-10 shrink-0"
+                onClick={() =>
+                  void navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(scopeThreadRef(session.environmentId, threadId)),
+                  })
+                }
+              >
+                <ArrowUpRightIcon aria-hidden />
+              </Button>
+            )}
+          </div>
+          <p className="mt-0.5 truncate ps-5.5 text-xs text-muted-foreground">{details}</p>
+          {hasBar ? (
+            <div aria-hidden className={cn("mt-1.5 ms-5.5 h-0.5 max-w-48", rowFigures)}>
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `max(0.5rem, ${(value / peak) * 100}%)`,
+                  backgroundColor: PROVIDER_PRESENTATION[session.provider].color,
+                }}
+              />
+            </div>
+          ) : null}
+        </td>
+        <td className={cn("py-2.5 pl-6 align-top text-foreground", rowFigures)}>
+          {unpriced(session) ? (
+            <span className="text-muted-foreground">
+              <T>Unpriced</T>
+            </span>
+          ) : (
+            formatUsd(session.costUsd, locale)
+          )}
+        </td>
+        <td className={cn("py-2.5 pr-2 pl-6 align-top", rowFigures)}>
+          {formatTokens(session.totalTokens, locale)}
+        </td>
+      </tr>
+      {expanded
+        ? models.map((model, modelIndex) => (
+            <tr
+              key={model.model}
+              className={cn(
+                "text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums",
+                modelIndex === models.length - 1 && "border-b border-border/50",
+              )}
+            >
+              <td />
+              <td className="max-w-0 py-1.5 ps-5.5 text-left">
+                <span className="block truncate">{model.model}</span>
+              </td>
+              <td className={cn("py-1.5 pl-6", rowFigures)}>
+                {unpriced(model) ? <T>Unpriced</T> : formatUsd(model.costUsd, locale)}
+              </td>
+              <td className={cn("py-1.5 pr-2 pl-6", rowFigures)}>
+                {formatTokens(model.totalTokens, locale)}
+              </td>
+            </tr>
+          ))
+        : null}
+    </>
   );
 }
 

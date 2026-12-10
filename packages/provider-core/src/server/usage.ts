@@ -129,6 +129,11 @@ export type ProviderUsageReader<Config, R> =
       readonly resolveServiceTiers?: (
         records: readonly UsageRecord[],
       ) => Effect.Effect<ReadonlyMap<UsageRecord, UsageSpeed>, never, R>;
+      /** Names the provider gave sessions read from `dir`; sessions it never named are left out. */
+      readonly sessionTitles?: (
+        dir: string,
+        sessionIds: readonly string[],
+      ) => Effect.Effect<ReadonlyMap<string, string>, never, R>;
       /** A `refreshing` entry is not scanned; it reports its source as still being located. */
       readonly directories: (
         instance: ProviderUsageInstance<Config>,

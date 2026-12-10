@@ -1,6 +1,9 @@
 import type { ClaudeSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+
+import { makeAppendedLineReader } from "@t3tools/provider-core/server/appendedLines";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
@@ -132,10 +135,75 @@ export const claudeUsageFormat: TranscriptUsageFormat<void> = {
   parseProjected: (projected) => parseClaudeRecord(projected),
 };
 
-export const claudeUsageReader: ProviderUsageReader<ClaudeSettings, Path.Path> = {
+// Claude Code appends `custom-title` when a session is named or renamed and `ai-title` once it
+// titles one itself; the last name the user gave wins over the generated one.
+const readClaudeTitles = makeAppendedLineReader({
+  marker: '-title"',
+  initial: (): { custom?: string; generated?: string } => ({}),
+  fold: (titles, line) => {
+    try {
+      const entry: unknown = JSON.parse(line);
+      if (typeof entry !== "object" || entry === null) return titles;
+      const { type, customTitle, aiTitle } = entry as Record<string, unknown>;
+      if (type === "custom-title" && typeof customTitle === "string" && customTitle.trim()) {
+        return { ...titles, custom: customTitle.trim() };
+      }
+      if (type === "ai-title" && typeof aiTitle === "string" && aiTitle.trim()) {
+        return { ...titles, generated: aiTitle.trim() };
+      }
+    } catch {
+      // A torn or foreign line names nothing.
+    }
+    return titles;
+  },
+});
+
+// Session files sit one folder down, in the project folder Claude Code named after the cwd.
+const claudeSessionFiles = new Map<string, string>();
+
+export const claudeUsageReader: ProviderUsageReader<
+  ClaudeSettings,
+  Path.Path | FileSystem.FileSystem
+> = {
   kind: "transcripts",
   provider: "claude",
   format: claudeUsageFormat,
+  sessionTitles: Effect.fn("claudeUsageReader.sessionTitles")(function* (dir, sessionIds) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const key = (id: string) => `${dir}\u0000${id}`;
+    if (sessionIds.some((id) => !claudeSessionFiles.has(key(id)))) {
+      const projects = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
+      for (const project of projects) {
+        const files = yield* fileSystem
+          .readDirectory(path.join(dir, project))
+          .pipe(Effect.orElseSucceed(() => []));
+        for (const file of files) {
+          if (file.endsWith(".jsonl")) {
+            claudeSessionFiles.set(
+              key(file.slice(0, -".jsonl".length)),
+              path.join(dir, project, file),
+            );
+          }
+        }
+      }
+    }
+    const titles = yield* Effect.forEach(
+      sessionIds,
+      (id) => {
+        const file = claudeSessionFiles.get(key(id));
+        if (file === undefined) return Effect.succeed([] as const);
+        return readClaudeTitles(file).pipe(
+          Effect.map((found) => {
+            const title = found.custom ?? found.generated;
+            return title === undefined ? ([] as const) : ([[id, title]] as const);
+          }),
+        );
+      },
+      { concurrency: 4 },
+    );
+    return new Map(titles.flat());
+  }),
   directories: Effect.fn("claudeUsageReader.directories")(function* ({ config, environment }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;

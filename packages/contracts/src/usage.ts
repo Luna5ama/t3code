@@ -4,6 +4,7 @@ import {
   ForwardCompatibleArray,
   NonBlankString,
   NonNegativeInt,
+  ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -77,6 +78,35 @@ export const UsageBucket = Schema.Struct({
   sessions: NonNegativeInt,
 });
 export type UsageBucket = typeof UsageBucket.Type;
+
+export const UsageSessionModel = Schema.Struct({
+  model: TrimmedNonEmptyString,
+  totals: UsageTokenTotals,
+  costUsd: Schema.Number,
+  records: NonNegativeInt,
+  unpricedRecords: NonNegativeInt,
+});
+export type UsageSessionModel = typeof UsageSessionModel.Type;
+
+/** One provider session's usage in the window. Summaries carry only the largest sessions. */
+export const UsageSession = Schema.Struct({
+  provider: UsageProviderKind,
+  sessionId: TrimmedNonEmptyString,
+  sourcePath: Schema.optional(NonBlankString),
+  /** The name the provider gave the session, such as a Codex thread name or a Claude title. */
+  title: Schema.optional(Schema.String),
+  models: Schema.Array(UsageSessionModel),
+  totals: UsageTokenTotals,
+  costUsd: Schema.Number,
+  records: NonNegativeInt,
+  unpricedRecords: NonNegativeInt,
+  firstAt: Schema.String,
+  lastAt: Schema.String,
+  /** The T3 thread running this provider session on the reporting environment, when there is one. */
+  threadId: Schema.optional(ThreadId),
+  threadTitle: Schema.optional(Schema.String),
+});
+export type UsageSession = typeof UsageSession.Type;
 
 export const UsageSourceFingerprint = Schema.Struct({
   hostId: TrimmedNonEmptyString,
@@ -176,6 +206,8 @@ export const UsageSummary = Schema.Struct({
   untilDay: UsageDay,
   buckets: ForwardCompatibleArray(UsageBucket),
   sources: ForwardCompatibleArray(UsageSource),
+  /** Absent from servers that predate per-session usage. Empty with `notModified`, like `buckets`. */
+  sessions: Schema.optional(ForwardCompatibleArray(UsageSession)),
   pricing: UsagePricing,
   scanDurationMs: NonNegativeInt,
   /** The filter the server applied; absent means unfiltered, including servers that predate filters. */

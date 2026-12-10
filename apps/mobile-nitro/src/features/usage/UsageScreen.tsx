@@ -25,6 +25,7 @@ import { createListDataSource, List, type ListRenderers, Text, View } from "nitr
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useUsage } from "../../state/usage.ts";
+import { Pressable } from "../../ui/Pressable.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -288,6 +289,9 @@ export function UsageScreen() {
       if (merged.costUsd > 0) add("cost", dim(<CostSection merged={merged} />));
       if (merged.models.length > 0) {
         add("models", dim(<ModelsSection merged={merged} metric={metric} />));
+      }
+      if (merged.sessionTotals.length > 0) {
+        add("sessions", dim(<SessionsSection merged={merged} metric={metric} />));
       }
     }
   }
@@ -877,6 +881,122 @@ function ModelsSection(props: { readonly merged: MergedUsage; readonly metric: U
           </View>
         );
       })}
+    </SectionCard>
+  );
+}
+
+const MOBILE_SESSION_LIMIT = 20;
+
+function SessionsSection(props: {
+  readonly merged: MergedUsage;
+  readonly metric: UsageChartMetric;
+}) {
+  const { merged, metric } = props;
+  const theme = useTheme();
+  const m = useMessages();
+  const colors = useProviderColors();
+  const locale = useFormattingLocale();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const byMetric = <T extends { readonly costUsd: number; readonly totalTokens: number }>(
+    a: T,
+    b: T,
+  ) =>
+    metric === "cost"
+      ? b.costUsd - a.costUsd || b.totalTokens - a.totalTokens
+      : b.totalTokens - a.totalTokens || b.costUsd - a.costUsd;
+  const ordered = [...merged.sessionTotals].sort(byMetric).slice(0, MOBILE_SESSION_LIMIT);
+  const figure = (entry: {
+    readonly costUsd: number;
+    readonly totalTokens: number;
+    readonly records: number;
+    readonly unpricedRecords: number;
+  }) =>
+    metric === "tokens"
+      ? formatTokens(entry.totalTokens, locale)
+      : entry.records > 0 && entry.unpricedRecords >= entry.records
+        ? m(msg({ context: "model with no known price" })`Unpriced`)
+        : formatUsd(entry.costUsd, locale);
+  return (
+    <SectionCard title={m(msg("By session"))}>
+      {ordered.map((session, index) => {
+        const key = `${session.provider}:${session.sessionId}`;
+        const open = expanded.has(key);
+        return (
+          <View key={key}>
+            {index > 0 ? <Hairline /> : null}
+            <Pressable
+              onPress={() =>
+                setExpanded((current) => {
+                  const next = new Set(current);
+                  if (!next.delete(key)) next.add(key);
+                  return next;
+                })
+              }
+            >
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16 }}>
+                <Dot color={colors[session.provider]} size={10} />
+                <View layout={{ flex: 1, gap: 2 }}>
+                  <Text
+                    fontSize={16}
+                    color={theme.foreground}
+                    numberOfLines={1}
+                    iosRenderer="label"
+                  >
+                    {session.title ?? session.sessionId}
+                  </Text>
+                  <Text fontSize={14} color={theme.secondary} numberOfLines={1} iosRenderer="label">
+                    {session.models.map((model) => model.model).join(", ")}
+                  </Text>
+                </View>
+                <Text fontSize={16} color={theme.foreground}>
+                  {figure(session)}
+                </Text>
+              </View>
+            </Pressable>
+            {open
+              ? [...session.models].sort(byMetric).map((model) => (
+                  <View
+                    key={model.model}
+                    layout={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                      paddingLeft: 38,
+                      paddingRight: 16,
+                      paddingBottom: 12,
+                    }}
+                  >
+                    <View layout={{ flex: 1 }}>
+                      <Text
+                        fontSize={14}
+                        color={theme.secondary}
+                        numberOfLines={1}
+                        iosRenderer="label"
+                      >
+                        {model.model}
+                      </Text>
+                    </View>
+                    <Text fontSize={14} color={theme.secondary}>
+                      {figure(model)}
+                    </Text>
+                  </View>
+                ))
+              : null}
+          </View>
+        );
+      })}
+      {merged.sessions > ordered.length ? (
+        <View>
+          <Hairline />
+          <View layout={{ padding: 16 }}>
+            <Text fontSize={14} color={theme.secondary} iosRenderer="label">
+              {m(
+                msg`Showing the ${{ shown: formatCount(ordered.length, locale) }} largest of ${{ total: formatCount(merged.sessions, locale) }} sessions.`,
+              )}
+            </Text>
+          </View>
+        </View>
+      ) : null}
     </SectionCard>
   );
 }

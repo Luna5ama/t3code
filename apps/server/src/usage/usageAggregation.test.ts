@@ -1,6 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { resolveModelAliases, UsageAggregator } from "./usageAggregation.ts";
+import {
+  preAggregateFileRecords,
+  resolveModelAliases,
+  UsageAggregator,
+} from "./usageAggregation.ts";
 import type { RateTable } from "./usagePricing.ts";
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 
@@ -71,6 +75,35 @@ function aggregate(
 }
 
 describe("UsageAggregator", () => {
+  it("totals each session once across days, and the same from pre-aggregated files", () => {
+    const records = [
+      record({ timestampMs: Date.parse("2026-08-02T10:00:00Z") }),
+      record({ timestampMs: Date.parse("2026-08-05T10:00:00Z") }),
+      record({ sessionId: "session-b", dedupeKey: "msg-1" }),
+      record({ sessionId: "session-b", dedupeKey: "msg-1" }),
+    ];
+    const direct = aggregate(records).sessions;
+    expect(direct.map((session) => [session.sessionId, session.records])).toEqual([
+      ["session-a", 2],
+      ["session-b", 1],
+    ]);
+    expect(direct[0]).toMatchObject({
+      totals: { uncachedInputTokens: 200, outputTokens: 100 },
+      firstAt: "2026-08-02T10:00:00.000Z",
+      lastAt: "2026-08-05T10:00:00.000Z",
+    });
+
+    const aggregator = new UsageAggregator({
+      timeZone: "UTC",
+      sinceDay: "2026-08-01",
+      untilDay: "2026-08-31",
+      rates,
+    });
+    const rollup = preAggregateFileRecords(records.slice(0, 2), { timeZone: "UTC", rates });
+    for (const bucket of rollup.buckets) aggregator.addPreAggregated(bucket);
+    expect(aggregator.finish().sessions).toEqual([direct[0]]);
+  });
+
   it("splits a bucket's cost by category and speed", () => {
     const [bucket] = aggregate([record(), record({ speed: "fast" })]).buckets;
 

@@ -4180,6 +4180,8 @@
   "ad023fae4ab1cca4": "Fast",
   "7bb15878b4ca3ccb": "Ultrafast",
   "6c9aa89730dc32f3": "Wg modelu",
+  "b5aa74b93bf65bae": "Według sesji",
+  "410f0dd10c1b1d3a": ["Wyświetlono ", ["shown"], " największych z ", ["total"], " sesji."],
   "fa9f7f538b97854d": [["share"], " tokenów · brak znanych stawek"],
   "c6cd87704b0dea55": ["brak znanych stawek · ", ["tokens"], " tokenów"],
   "2f3938b87c64406c": "Niewycenione",

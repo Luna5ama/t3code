@@ -4091,6 +4091,8 @@
   "ad023fae4ab1cca4": "Rapide",
   "7bb15878b4ca3ccb": "Ultrarapide",
   "6c9aa89730dc32f3": "Par modèle",
+  "b5aa74b93bf65bae": "Par session",
+  "410f0dd10c1b1d3a": ["Affichage des ", ["shown"], " plus grosses sessions sur ", ["total"], "."],
   "fa9f7f538b97854d": [["share"], " des tokens · aucun tarif connu"],
   "c6cd87704b0dea55": ["aucun tarif connu · ", ["tokens"], " jetons"],
   "2f3938b87c64406c": "Sans prix",

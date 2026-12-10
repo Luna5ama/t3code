@@ -4009,6 +4009,8 @@
   "ad023fae4ab1cca4": "Fast",
   "7bb15878b4ca3ccb": "Ultrafast",
   "6c9aa89730dc32f3": "By model",
+  "b5aa74b93bf65bae": "By session",
+  "410f0dd10c1b1d3a": ["Showing the ", ["shown"], " largest of ", ["total"], " sessions."],
   "fa9f7f538b97854d": [["share"], " of tokens · no known rates"],
   "c6cd87704b0dea55": ["no known rates · ", ["tokens"], " tokens"],
   "2f3938b87c64406c": "Unpriced",

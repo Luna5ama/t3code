@@ -4037,6 +4037,8 @@
   "ad023fae4ab1cca4": "Snabb",
   "7bb15878b4ca3ccb": "Ultrasnabb",
   "6c9aa89730dc32f3": "Per modell",
+  "b5aa74b93bf65bae": "Per session",
+  "410f0dd10c1b1d3a": ["Visar de ", ["shown"], " största av ", ["total"], " sessioner."],
   "fa9f7f538b97854d": [["share"], " av token · inga kända priser"],
   "c6cd87704b0dea55": ["inga kända priser · ", ["tokens"], " tokens"],
   "2f3938b87c64406c": "Utan pris",

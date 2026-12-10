@@ -1,5 +1,6 @@
 import type { CodexSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
@@ -10,6 +11,7 @@ import {
   type UsageRecord,
   type UsageSpeed,
 } from "@t3tools/provider-core/server/usage";
+import { makeAppendedLineReader } from "@t3tools/provider-core/server/appendedLines";
 import type { UsageTokenTotals } from "@t3tools/contracts";
 
 import * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
@@ -523,9 +525,28 @@ export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
   sharedSessionsAcrossFiles: true,
 };
 
+// Codex appends a line each time it names or renames a thread; the last one is current.
+const readCodexThreadNames = makeAppendedLineReader({
+  marker: '"thread_name"',
+  initial: () => new Map<string, string>(),
+  fold: (names, line) => {
+    try {
+      const entry: unknown = JSON.parse(line);
+      if (typeof entry !== "object" || entry === null) return names;
+      const { id, thread_name: name } = entry as Record<string, unknown>;
+      if (typeof id === "string" && typeof name === "string" && name.trim()) {
+        names.set(id, name.trim());
+      }
+    } catch {
+      // A torn or foreign line names nothing.
+    }
+    return names;
+  },
+});
+
 export const codexUsageReader: ProviderUsageReader<
   CodexSettings,
-  Path.Path | CodexUsageHistory.CodexUsageHistory
+  Path.Path | FileSystem.FileSystem | CodexUsageHistory.CodexUsageHistory
 > = {
   kind: "transcripts",
   provider: "codex",
@@ -556,6 +577,16 @@ export const codexUsageReader: ProviderUsageReader<
       if (record !== undefined) speeds.set(record, speed);
     }
     return speeds;
+  }),
+  sessionTitles: Effect.fn("codexUsageReader.sessionTitles")(function* (dir, sessionIds) {
+    const path = yield* Path.Path;
+    const names = yield* readCodexThreadNames(path.join(path.dirname(dir), "session_index.jsonl"));
+    return new Map(
+      sessionIds.flatMap((id) => {
+        const name = names.get(id);
+        return name === undefined ? [] : [[id, name] as const];
+      }),
+    );
   }),
   directories: Effect.fn("codexUsageReader.directories")(function* ({ config, environment }) {
     if (config === undefined) return [];
