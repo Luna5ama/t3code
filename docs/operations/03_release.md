@@ -43,6 +43,8 @@ Labeling a same-repo PR `relay:preview` deploys stage `pr-<number>` (cleaned up 
 
 Windows packages the bundled server and its unpacked native modules in `resources/server.asar` (+ `server.asar.unpacked`) and embeds the matching-architecture Linux CLI archive as `resources/wsl-runtime.tar.gz` + SHA-256 sidecar (passed via `--wsl-runtime`). Avoid whole-package smart unpacking (keeps unpacked file counts and NSIS differential blockmaps bounded). `scripts/build-desktop-artifact.ts` enforces all structural, native-load, and WSL archive checks at build time.
 
+When testing a Windows upgrade, wait for the installer to exit and record its exit code. A failed upgrade can relaunch the previous installation. For local builds that reuse a version number, compare the changed payload in the running executable's installation directory with the packaged candidate by hash (for example, `resources/server.asar` or the affected unpacked native module). Run the changed feature in that installed build. If the installer exits nonzero, keep its log and check the upgrade and uninstall steps before retrying.
+
 ## One-time credentials setup
 
 ### npm OIDC trusted publishing
