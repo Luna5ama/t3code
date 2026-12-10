@@ -28,6 +28,7 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  readChildSessionParentId,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -2732,6 +2733,12 @@ describe("OrchestratorMcpService provider resolution", () => {
           assert.equal(first.threads.length, 1);
           assert.equal(child.providerInstanceId, selection.instanceId);
           assert.equal(child.model, selection.model);
+          assert.equal(
+            readChildSessionParentId(
+              (yield* orchestrator.getThreadProjection(child.threadId)).thread.tags,
+            ),
+            scope.thread?.threadId,
+          );
           assert.deepEqual(yield* service.createThreads(scope, request), first);
 
           // The creation receipt exists, but this prompt has not been accepted yet.

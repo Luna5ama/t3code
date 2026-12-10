@@ -3,6 +3,7 @@ import type {
   ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
 import {
+  childSessionParentTag,
   CommandId,
   type EnvironmentId,
   isRuntimeModeAbove,
@@ -10,6 +11,7 @@ import {
   type ProjectId,
   type ProviderInstanceId,
   type ProviderInteractionMode,
+  readChildSessionParentId,
   type RuntimeMode,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -148,6 +150,30 @@ export const dispatchFailure = (
           message: Array.from(error.cause).slice(0, 1000).join(""),
         })
       : unavailable();
+
+/** Nests a thread an agent just started under the thread that started it. */
+export const nestUnderCaller = Effect.fn("mcp.nestUnderCaller")(function* (
+  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "dispatch">,
+  child: Pick<OrchestrationV2ThreadShell, "id" | "projectId" | "tags">,
+  parent: Pick<OrchestrationV2ThreadShell, "id" | "projectId">,
+  commandId: CommandId,
+) {
+  if (child.projectId !== parent.projectId || readChildSessionParentId(child.tags) !== null) return;
+  const tag = childSessionParentTag(parent.id);
+  yield* threads
+    .dispatch({
+      type: "thread.tag.set",
+      commandId,
+      threadId: child.id,
+      tag,
+      tagged: true,
+    })
+    .pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("mcp.nest-under-caller-failed", { threadId: child.id, cause }),
+      ),
+    );
+});
 
 export interface CallerLimits {
   readonly runtimeMode: RuntimeMode;

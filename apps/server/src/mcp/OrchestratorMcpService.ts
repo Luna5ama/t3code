@@ -144,6 +144,7 @@ import {
 import {
   assertTargetWithinLimits,
   isLiveCallerShell,
+  nestUnderCaller,
   readableDelegatedTaskId,
   threadNotFound,
 } from "./threadAccess.ts";
@@ -3684,6 +3685,12 @@ const make = Effect.gen(function* () {
                   );
               }
               const projection = yield* loadThreadRecords(threadId, ["runs"]);
+              yield* nestUnderCaller(
+                threadManagement,
+                projection.thread,
+                parent.thread,
+                stableCommandId({ scope, requestKey: key, operation: "nest-thread", index }),
+              );
               const run = projection.runs.at(-1);
               yield* threadManagement
                 .dispatch({

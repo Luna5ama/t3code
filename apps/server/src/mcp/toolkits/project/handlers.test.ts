@@ -13,6 +13,7 @@ import {
   type ProjectScript,
   type RuntimeMode,
   type OrchestrationV2ThreadShell,
+  childSessionParentTag,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -62,6 +63,7 @@ const clientLaunchHarness = (input: {
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  readonly dispatched?: Array<unknown>;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -141,6 +143,12 @@ const clientLaunchHarness = (input: {
                 deletedAt: null,
               } as unknown as OrchestrationV2ThreadShell),
         );
+      },
+      dispatch: (command) => {
+        input.dispatched?.push(command);
+        return Effect.succeed({ sequence: 1, storedEvents: [] } as unknown as Effect.Success<
+          ReturnType<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>
+        >);
       },
     }),
     Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -405,13 +413,15 @@ it.effect("a launch steps an inherited mode down to the provider's, and refuses 
   }),
 );
 
-it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
+it.effect("a worker launched by a thread inherits its tool overrides and nests under it", () =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const dispatched: Array<unknown> = [];
     const toolOverrides = { mcpServers: { github: true }, skills: { "grill-me": false } };
     const { projectId, modelSelection, dependencies } = clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched,
+      dispatched,
       callerThread: {
         id: ThreadId.make("thread:bot"),
         projectId: ProjectId.make("project:client-target"),
@@ -438,6 +448,14 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
     expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+    expect(dispatched).toMatchObject([
+      {
+        type: "thread.tag.set",
+        threadId: launched[0]?.threadId,
+        tag: childSessionParentTag(ThreadId.make("thread:bot")),
+        tagged: true,
+      },
+    ]);
   }),
 );
 
