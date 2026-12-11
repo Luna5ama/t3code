@@ -195,6 +195,19 @@ describe("resolveChildSessionDrop", () => {
       beforeKey: null,
       via: "list",
     });
+    const nestedToggle = {
+      ...targets,
+      toggles: [...targets.toggles, { parentKey: "worker", top: 140, bottom: 152 }],
+    };
+    expect(
+      resolveChildSessionDrop(nestedToggle, {
+        activeKey: "helper",
+        currentParentKey: "lead",
+        pointerY: 145,
+        pulled: false,
+        canNestUnder: () => true,
+      }),
+    ).toEqual({ kind: "nest", parentKey: "worker", via: "toggle" });
   });
 
   it("reorders a child in its list and detaches it anywhere else", () => {

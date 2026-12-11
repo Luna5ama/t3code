@@ -80,6 +80,11 @@ export function resolveChildSessionDrop(
   if (row !== undefined && pulled && canNestUnder(row.key)) {
     return { kind: "nest", parentKey: row.key, via: "row" };
   }
+  // A nested parent's toggle sits inside its parent's list, so it wins over the list.
+  const toggle = targets.toggles.find((candidate) => within(candidate));
+  if (toggle !== undefined && canNestUnder(toggle.parentKey)) {
+    return { kind: "nest", parentKey: toggle.parentKey, via: "toggle" };
+  }
   const list = targets.lists
     .filter(
       (candidate) =>
@@ -95,10 +100,6 @@ export function resolveChildSessionDrop(
         (candidate.top + candidate.bottom) / 2 > y,
     );
     return { kind: "nest", parentKey: list.parentKey, beforeKey: next?.key ?? null, via: "list" };
-  }
-  const toggle = targets.toggles.find((candidate) => within(candidate));
-  if (toggle !== undefined && canNestUnder(toggle.parentKey)) {
-    return { kind: "nest", parentKey: toggle.parentKey, via: "toggle" };
   }
   if (currentParentKey === null) return null;
   // Over its own parent or that parent's toggle, a child has not left yet.
