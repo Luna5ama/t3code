@@ -7,7 +7,7 @@ Connect external agents (Claude Code or Codex in your terminal, ChatGPT, or any 
 Open the command palette (`Cmd/Ctrl+K`) and run **Use T3 Code in another app (MCP)** (or open **Settings → Sharing & access**), pick your app, and follow the prompts.
 
 - Cloud assistants (like ChatGPT or Claude) require **T3 Connect** enabled on the environment.
-- To also reach other machines through the same connection, enable **Settings → Labs → Linked environments** and [link them](./remote-access.md#link-another-environment).
+- To also reach other machines through the same connection, [link them](./remote-access.md#link-another-environment).
 - To copy the raw MCP endpoint (`https://<environment-address>/mcp`) of the machine you are on, use **MCP URL** in **Settings → Sharing & access**: it is the T3 Connect address when the tunnel is on, otherwise a `localhost` or `https://` address. For a saved remote environment, open its menu in **Settings → Environments → Copy MCP URL**. OAuth requires `https://` or `localhost` (plain `http://` LAN/Tailscale addresses cannot complete OAuth).
 
 ### CLI clients and ChatGPT
@@ -56,3 +56,4 @@ t3 thread list
 - `--settle-when-done` on `start` or `send` moves the thread out of the active list once that turn and its background work end, so a script need not wait for it. A failed or stopped turn, or a message someone sends meanwhile, keeps it active so you notice.
 - `send --fresh-context` starts the agent without the thread's earlier context, like `/clear`.
 - `t3 thread settle|unsettle|archive|unarchive|pin|unpin|mute|unmute|mark-unread <id>` and `t3 thread snooze <id> --until <time>` organize a thread. Settling fails while the thread is working.
+- `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.

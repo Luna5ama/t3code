@@ -577,6 +577,7 @@ export const ClaudeDriver: ProviderDriver<
         ),
       orchestrationAdapter,
       textGeneration,
+      investigatesCheckout: true,
       consumeResetCredit,
       auth,
     } satisfies ProviderInstance;
