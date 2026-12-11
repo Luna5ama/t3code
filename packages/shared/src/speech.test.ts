@@ -190,4 +190,12 @@ describe("recommendSpeechModels", () => {
       ["fast", "recommended"],
     ]);
   });
+
+  it("favors a streaming model when accuracy and wait tie", () => {
+    const plain = model("plain", { en: 4 }, 2, 3);
+    const streaming = { ...model("streaming", { en: 4 }, 2, 3), supportsStreaming: true };
+    expect([...recommendSpeechModels([plain, streaming], ["en"], "accelerated")]).toEqual([
+      ["streaming", "recommended"],
+    ]);
+  });
 });
