@@ -61,6 +61,7 @@ import {
 } from "@t3tools/client-runtime/thread-row-preview-threads";
 
 import { cn } from "~/lib/utils";
+import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -76,7 +77,7 @@ import {
   insertSidebarRowSpacer,
   isDefaultSidebarRowLayout,
   moveSidebarRowToken,
-  resolveSidebarChildRowLayout,
+  resolveSidebarGroupRowLayout,
   resolveSidebarRowLayout,
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
@@ -110,17 +111,17 @@ import {
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-/** Which rows the editor customizes: every thread row, or child session rows. */
-type RowLayoutKind = "thread" | "child";
+/** Which rows the editor customizes: every thread row, or grouped thread rows. */
+type RowLayoutKind = "thread" | "group";
 const RowLayoutKindContext = createContext<RowLayoutKind>("thread");
 
 function useEditedLayout() {
   const kind = useContext(RowLayoutKindContext);
   const thread = useClientSettings((settings) => settings.sidebarRowLayout);
-  const child = useClientSettings((settings) => settings.sidebarChildRowLayout);
+  const grouped = useClientSettings((settings) => settings.sidebarChildRowLayout);
   return kind === "thread"
     ? resolveSidebarRowLayout(thread)
-    : resolveSidebarChildRowLayout(child, thread);
+    : resolveSidebarGroupRowLayout(grouped, thread);
 }
 
 function useSaveLayout() {
@@ -128,7 +129,10 @@ function useSaveLayout() {
   return (layout: SidebarRowLayout) =>
     updateClientSettings(
       kind === "thread"
-        ? { sidebarRowLayout: storedSidebarRowLayout(layout) }
+        ? {
+            sidebarRowLayout: storedSidebarRowLayout(layout),
+            sidebarRowLayoutSetAt: localSidebarRowLayoutSetAt(),
+          }
         : { sidebarChildRowLayout: storedSidebarRowLayout(layout) },
     );
 }
@@ -143,15 +147,16 @@ export function SidebarRowLayoutRow({ kind = "thread" }: { kind?: RowLayoutKind 
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const threadLayout = useClientSettings((settings) => settings.sidebarRowLayout);
-  const childLayout = useClientSettings((settings) => settings.sidebarChildRowLayout);
+  const groupedLayout = useClientSettings((settings) => settings.sidebarChildRowLayout);
   const isDefault =
     kind === "thread"
       ? isDefaultSidebarRowLayout(resolveSidebarRowLayout(threadLayout))
-      : childLayout === null;
+      : groupedLayout === null;
   const reset = () =>
     kind === "thread"
       ? updateClientSettings({
           sidebarRowLayout: storedSidebarRowLayout(DEFAULT_SIDEBAR_ROW_LAYOUT),
+          sidebarRowLayoutSetAt: localSidebarRowLayoutSetAt(),
         })
       : updateClientSettings({ sidebarChildRowLayout: null });
   const doneRef = useRef<HTMLButtonElement>(null);
@@ -160,12 +165,12 @@ export function SidebarRowLayoutRow({ kind = "thread" }: { kind?: RowLayoutKind 
     <RowLayoutKindContext value={kind}>
       <SettingsRow
         {...searchableSetting(
-          kind === "thread" ? "sidebar-row-layout" : "sidebar-child-row-layout",
+          kind === "thread" ? "sidebar-row-layout" : "sidebar-group-row-layout",
         )}
         description={
           kind === "thread"
             ? gt`Choose what sidebar thread cards show, and where.`
-            : gt`Choose what child session cards show, and where. Until you change them, they match thread cards.`
+            : gt`Choose what grouped thread cards show, and where. Until you change them, they match thread cards.`
         }
         resetAction={
           isDefault ? null : (
@@ -173,7 +178,7 @@ export function SidebarRowLayoutRow({ kind = "thread" }: { kind?: RowLayoutKind 
               ariaLabel={
                 kind === "thread"
                   ? gt`Reset sidebar thread rows to default`
-                  : gt`Make child session rows match thread rows`
+                  : gt`Make grouped thread rows match thread rows`
               }
               onClick={reset}
             />
@@ -196,13 +201,13 @@ export function SidebarRowLayoutRow({ kind = "thread" }: { kind?: RowLayoutKind 
             <DialogPopup className="max-w-3xl">
               <DialogHeader>
                 <DialogTitle>
-                  {kind === "thread" ? <T>Sidebar thread rows</T> : <T>Child session rows</T>}
+                  {kind === "thread" ? <T>Sidebar thread rows</T> : <T>Grouped thread rows</T>}
                 </DialogTitle>
                 <DialogDescription>
                   {kind === "thread" ? (
                     <T>Choose what each thread row shows, and where.</T>
                   ) : (
-                    <T>Choose what each child session row shows, and where.</T>
+                    <T>Choose what each grouped thread row shows, and where.</T>
                   )}
                 </DialogDescription>
               </DialogHeader>

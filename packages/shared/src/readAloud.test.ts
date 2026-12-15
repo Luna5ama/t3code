@@ -71,6 +71,12 @@ it("reads file chips as they show, and bare addresses as a person would say them
   ).toBe(
     "t3code pull request 35910, t3code commit 7ff4ccb, index.css in t3code, proj merge request 7, t3.codes/docs, example.com, labeled, [::1]/settings, example.com.",
   );
+  expect(
+    readAloudText(
+      'See :codex-file-citation{path="/repo/src/app.ts" line_range_start=12}, then :codex-followup[run the tests]{prompt="Run the tests"}.',
+      true,
+    ),
+  ).toBe("See app.ts line 12, then run the tests.");
 });
 
 it("reads shortcut symbols as key names, leaving arrows in prose to the voice", () => {
@@ -440,6 +446,8 @@ it("picks speech up from the start of a word's sentence, unless that runs too lo
   expect(readAloudSentenceStart(text, text.indexOf("manifest"))).toBe(text.indexOf("Reads"));
   expect(readAloudSentenceStart(text, 2)).toBe(0);
   for (const [spoken, word, sentence] of [
+    ["测试通过了。现在可以合并。", "合并", "现在"],
+    ["「成功！」次に進みます。", "進み", "次に"],
     ["هل فشل الاختبار؟ نعم، كان المنفذ مشغولا.", "المنفذ", "نعم"],
     ["ٹیسٹ ناکام ہوا۔ سرور دوبارہ شروع کریں۔", "دوبارہ", "سرور"],
   ] as const)

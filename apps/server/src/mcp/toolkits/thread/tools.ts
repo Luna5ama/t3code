@@ -20,6 +20,7 @@ import {
   ThreadId,
   RunId,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   clampedPositiveInt,
 } from "@t3tools/contracts";
@@ -36,7 +37,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, mute notifications for, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
+    "Pin, snooze, settle, archive, mute notifications for, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -95,35 +96,9 @@ const ThreadSettleAfterRunTool = Tool.make("t3_thread_settle_after_run", {
   // For scripts that start a thread and walk away; an agent settles its own thread with t3_thread_organize.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
-const ThreadSetParentTool = Tool.make("t3_thread_set_parent", {
-  description:
-    "Nest a thread as a child session under a parent thread in the sidebar, or detach it with `parentThreadId: null`. Omit `threadId` for this thread. The child stays a full thread: open it and message it as before.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    threadId: Schema.optional(ThreadId),
-    parentThreadId: Schema.NullOr(ThreadId),
-  }),
-  success: Schema.Struct({
-    threadId: ThreadId,
-    parentThreadId: Schema.NullOr(ThreadId),
-    sequence: Schema.NullOr(NonNegativeInt),
-  }),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return" as const,
-  dependencies: [
-    McpInvocationContext.McpInvocationContext,
-    ThreadManagementService.ThreadManagementService,
-    SecureRandom.SecureRandom,
-  ],
-})
-  .annotate(Tool.Title, "Set a thread's parent session")
-  .annotate(Tool.Strict, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
-
 const ThreadMoveTool = Tool.make("t3_thread_move", {
   description:
-    "Move a thread to another project. Its conversation stays; it then works in the project root, leaving any worktree, and its provider session restarts. Child sessions nest only within one project. Fails while the thread is working, so a thread cannot move itself.",
+    "Move a thread to another project. Its conversation stays; it then works in the project root, leaving any worktree, and its provider session restarts. Fails while the thread is working, so a thread cannot move itself.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: ThreadId,
@@ -163,7 +138,7 @@ const commandTool = {
 const ThreadGroupTool = Tool.make("t3_thread_group", {
   ...commandTool,
   description:
-    "Put a thread in a group, or take it out. Omit `threadId` for this thread. `group` needs `group` {id, name}: threads that share an id form one group across projects and machines. Reuse a group that `t3_thread_list` shows, or use a new UUID and a short topic name. To organize loose threads, list with `allProjects` and group only threads that have no group. A thread in another group needs `ungroup` first.",
+    'Put a thread in a group, or take it out. Omit `threadId` for this thread. `group` needs `group` {id, name, icon?}: threads that share an id form one group across projects and machines. Reuse a group by passing its id, name and icon exactly as `t3_thread_list` shows them, or use a new UUID and a short topic name. For a new group, set `icon` {kind: "lucide", name, color}: the Lucide name that best fits the work (any name on lucide.dev, such as credit-card, flask-conical or rocket) and a color other groups do not use. Changing a group\'s name or icon updates one thread: apply it to every member. To organize loose threads, list with `allProjects` and group only threads that have no group. A thread in another group needs `ungroup` first.',
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -223,6 +198,7 @@ const question = Schema.Struct({
     }),
   ),
   multiSelect: Schema.optional(Schema.Boolean),
+  minSelections: Schema.optional(PositiveInt),
   allowCustomAnswer: Schema.optional(Schema.Boolean),
   initialAnswer: Schema.optional(Schema.String),
   required: Schema.optional(Schema.Boolean),
@@ -334,6 +310,7 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
     threadId: ScheduledTask.fields.threadId,
     link: Schema.optional(Schema.String),
     lastRunStatus: ScheduledTask.fields.lastRunStatus,
+    lastRunQueued: ScheduledTask.fields.lastRunQueued,
     lastRunError: ScheduledTask.fields.lastRunError,
     runCount: NonNegativeInt,
     nextRunAt: ScheduledTask.fields.nextRunAt,
@@ -363,7 +340,6 @@ export const ThreadToolkit = Toolkit.make(
   ThreadTransferTool,
   ThreadOrganizeTool,
   ThreadSettleAfterRunTool,
-  ThreadSetParentTool,
   ThreadMoveTool,
   ThreadGroupTool,
   PendingRequestTool,

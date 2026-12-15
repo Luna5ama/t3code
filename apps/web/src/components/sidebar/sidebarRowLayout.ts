@@ -31,10 +31,10 @@ export function sidebarRowItemFlexClassName(token: SidebarRowToken, titleStretch
   }
 }
 
-/** Child session rows follow the thread row layout until they get their own. */
-export function resolveSidebarChildRowLayout(
-  child: StoredSidebarRowLayout | null,
+/** Grouped thread rows follow the thread row layout until they get their own. */
+export function resolveSidebarGroupRowLayout(
+  grouped: StoredSidebarRowLayout | null,
   thread: StoredSidebarRowLayout,
 ) {
-  return resolveSidebarRowLayout(child ?? thread);
+  return resolveSidebarRowLayout(grouped ?? thread);
 }

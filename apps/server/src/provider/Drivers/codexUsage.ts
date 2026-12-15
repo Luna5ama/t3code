@@ -1,3 +1,5 @@
+import { ServerConfig } from "../../config.ts";
+import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import type { CodexSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -546,7 +548,7 @@ const readCodexThreadNames = makeAppendedLineReader({
 
 export const codexUsageReader: ProviderUsageReader<
   CodexSettings,
-  Path.Path | FileSystem.FileSystem | CodexUsageHistory.CodexUsageHistory
+  Path.Path | FileSystem.FileSystem | CodexUsageHistory.CodexUsageHistory | ServerConfig
 > = {
   kind: "transcripts",
   provider: "codex",
@@ -588,7 +590,11 @@ export const codexUsageReader: ProviderUsageReader<
       }),
     );
   }),
-  directories: Effect.fn("codexUsageReader.directories")(function* ({ config, environment }) {
+  directories: Effect.fn("codexUsageReader.directories")(function* ({
+    instanceId,
+    config,
+    environment,
+  }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const environmentHome = environment.CODEX_HOME?.trim();
@@ -597,6 +603,16 @@ export const codexUsageReader: ProviderUsageReader<
         ? { ...config, homePath: environmentHome }
         : config,
     );
-    return [{ dir: path.resolve(layout.sharedHomePath, "sessions") }];
+    const sessionsDir = path.resolve(layout.sharedHomePath, "sessions");
+    return [
+      {
+        dir: sessionsDir,
+        transcriptDirs: [
+          sessionsDir,
+          path.resolve(layout.sharedHomePath, "archived_sessions"),
+          CodexSampleUsage.instanceDirectory(path, (yield* ServerConfig).stateDir, instanceId),
+        ],
+      },
+    ];
   }),
 };

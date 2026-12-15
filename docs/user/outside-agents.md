@@ -48,6 +48,7 @@ On the server machine itself, drive threads directly without OAuth:
 id=$(t3 thread start . "Find why the tests are slow")
 t3 thread send "$id" "Now fix it" --wait
 t3 thread show "$id"
+t3 thread configure "$id" --provider codex --model gpt-5.5
 t3 thread list
 ```
 
@@ -56,4 +57,5 @@ t3 thread list
 - `--settle-when-done` on `start` or `send` moves the thread out of the active list once that turn and its background work end, so a script need not wait for it. A failed or stopped turn, or a message someone sends meanwhile, keeps it active so you notice.
 - `send --fresh-context` starts the agent without the thread's earlier context, like `/clear`.
 - `t3 thread settle|unsettle|archive|unarchive|pin|unpin|mute|unmute|mark-unread <id>` and `t3 thread snooze <id> --until <time>` organize a thread. Settling fails while the thread is working.
+- `t3 thread configure` prints a thread's provider and model. With `--provider` and `--model` (and `--option`), it saves them right away, as the `t3_thread_configure` tool does. A running turn keeps its model, and the next turn uses the new one. A running turn blocks a provider change.
 - `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
