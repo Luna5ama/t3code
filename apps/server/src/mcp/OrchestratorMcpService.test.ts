@@ -4773,7 +4773,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
   });
 });
 
-describe("OrchestratorMcpService thread stop", () => {
+describe("OrchestratorMcpService active thread", () => {
   const driver = ProviderDriverKind.make("codex");
   const instanceId = ProviderInstanceId.make("codex");
   const modelSelection = { instanceId, model: "gpt-5.4" };
@@ -4849,7 +4849,7 @@ describe("OrchestratorMcpService thread stop", () => {
                 completedAt: null,
               },
             }).pipe(Effect.asVoid),
-          steerTurn: () => Effect.die("unused"),
+          steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.die("unused"),
           readThreadSnapshot: () => Effect.die("unused"),
@@ -4858,6 +4858,111 @@ describe("OrchestratorMcpService thread stop", () => {
         };
       }),
   });
+
+  const startWithManualQueue = Effect.fnUntraced(function* (cwd: string, effort: string) {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const send = (text: string, type: "start_immediately" | "queue_after_active") =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`send:${text}`),
+        threadId,
+        messageId: MessageId.make(`message:${text}`),
+        text,
+        attachments: [],
+        dispatchMode: { type },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create"),
+      threadId,
+      projectId: ProjectId.make("project:mcp-stop"),
+      title: "Stop",
+      modelSelection: { ...modelSelection, options: [{ id: "reasoningEffort", value: effort }] },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: cwd,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const running = yield* orchestrator.streamDomainEvents.pipe(
+      Stream.filter(
+        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+      Effect.forkScoped,
+    );
+    yield* send("work", "start_immediately");
+    yield* worker.drain();
+    yield* Fiber.join(running);
+    yield* send("later", "queue_after_active");
+    const before = yield* orchestrator.getThreadProjection(threadId);
+    const runningRun = before.runs.find((run) => run.status === "running")!;
+    assert.equal(before.runs.filter((run) => run.status === "queued").length, 1);
+    return runningRun;
+  });
+
+  it.effect("agent handoffs steer a persistent turn and preserve manual and separate turns", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("mcp-persistent");
+      const layerTest = layerIsolatedMcpEnvironment({
+        name: "mcp-persistent",
+        adapters: [liveAdapter(cwd)],
+      });
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const running = yield* startWithManualQueue(cwd, "persistent");
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make("next-effort"),
+          threadId,
+          modelSelection: {
+            ...modelSelection,
+            options: [{ id: "reasoningEffort", value: "high" }],
+          },
+        });
+        const handoff = {
+          threadId,
+          message: "Update",
+          mode: "queue",
+          clientRequestId: "update",
+        } as const;
+        const sent = yield* service.sendToThread(client, handoff);
+        assert.equal(sent.delivery, "steered");
+        assert.equal(sent.runId, running.id);
+        assert.equal((yield* service.sendToThread(client, handoff)).messageId, sent.messageId);
+        const automatic = yield* service.sendToThread(client, {
+          ...handoff,
+          clientRequestId: "automatic",
+          mode: "auto",
+        });
+        assert.equal(automatic.delivery, "steered");
+        assert.equal(automatic.runId, running.id);
+        const fresh = yield* service.sendToThread(client, {
+          ...handoff,
+          clientRequestId: "fresh",
+          freshContext: true,
+        });
+        assert.equal(fresh.delivery, "queued");
+        const output = yield* service.sendToThread(client, {
+          ...handoff,
+          clientRequestId: "schema",
+          outputSchema: { type: "object" },
+        });
+        assert.equal(output.delivery, "queued");
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          after.runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+          [MessageId.make("message:later"), fresh.messageId, output.messageId],
+        );
+      }).pipe(Effect.provide(layerTest));
+    }),
+  );
 
   it.effect(
     "t3_thread_interrupt stop reports the run it interrupted on a running turn with a queued message",
@@ -4872,48 +4977,7 @@ describe("OrchestratorMcpService thread stop", () => {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const send = (text: string, type: "start_immediately" | "queue_after_active") =>
-            orchestrator.dispatch({
-              type: "message.dispatch",
-              commandId: CommandId.make(`send:${text}`),
-              threadId,
-              messageId: MessageId.make(`message:${text}`),
-              text,
-              attachments: [],
-              dispatchMode: { type },
-              createdBy: "user",
-              creationSource: "web",
-            });
-          yield* orchestrator.dispatch({
-            type: "thread.create",
-            commandId: CommandId.make("create"),
-            threadId,
-            projectId: ProjectId.make("project:mcp-stop"),
-            title: "Stop",
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: cwd,
-            createdBy: "user",
-            creationSource: "web",
-          });
-          const running = yield* orchestrator.streamDomainEvents.pipe(
-            Stream.filter(
-              (event) =>
-                event.type === "provider-turn.updated" && event.payload.status === "running",
-            ),
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.forkScoped,
-          );
-          yield* send("work", "start_immediately");
-          yield* worker.drain();
-          yield* Fiber.join(running);
-          yield* send("later", "queue_after_active");
-          const before = yield* orchestrator.getThreadProjection(threadId);
-          const runningRun = before.runs.find((run) => run.status === "running")!;
-          assert.equal(before.runs.filter((run) => run.status === "queued").length, 1);
+          const runningRun = yield* startWithManualQueue(cwd, "high");
           // A task the thread delegated, running when the thread is stopped.
           const childRunning = yield* orchestrator.streamDomainEvents.pipe(
             Stream.filter(

@@ -48,6 +48,7 @@ import {
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestUnheldRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -979,10 +980,16 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     // A fresh send, or one that asks for a result, never joins a running turn.
     const startsNewTurn = input.freshContext === true || input.outputSchema !== undefined;
-    const mode =
+    const requestedMode =
       startsNewTurn && (input.mode === "steer" || input.mode === "restart") ? "queue" : input.mode;
+    const agentHandoff =
+      input.createdBy === "agent" &&
+      input.creationSource === "mcp" &&
+      input.scheduledTaskId === undefined &&
+      !startsNewTurn &&
+      (requestedMode === "queue" || requestedMode === "auto");
     const target =
-      mode === "queue"
+      requestedMode === "queue" && !agentHandoff
         ? { ...(yield* getProjectThreadRecords(input, [])), runs: [], providerTurns: [] }
         : yield* getProjectThreadRecords(input, ["runs", "providerTurns"], {
             runStatuses: ["running"],
@@ -1001,7 +1008,16 @@ const make = Effect.gen(function* () {
         problem: schemaProblem,
       });
     }
-    const steerableRun = mode === "queue" ? undefined : latestSteerableRun(target);
+    // A persistent run may never drain its queue. Use its actual effort, even
+    // when the user has already selected a different one for the next turn.
+    const steerableRun = latestSteerableRun(target);
+    const mode =
+      agentHandoff &&
+      steerableRun !== undefined &&
+      getModelSelectionStringOptionValue(steerableRun.modelSelection, "reasoningEffort") ===
+        "persistent"
+        ? "steer"
+        : requestedMode;
     const explicitSteer = mode === "steer" || mode === "restart";
     const missingSteeringTarget = explicitSteer && steerableRun === undefined;
     // A command receipt outlives its target turn. Dispatch validates and replays it.
