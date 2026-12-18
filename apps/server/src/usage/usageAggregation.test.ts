@@ -226,4 +226,21 @@ describe("UsageAggregator", () => {
     expect(result.buckets[0]?.costUsd).toBeCloseTo(0.00925, 9);
     expect(result.buckets[0]?.unpricedRecords).toBe(0);
   });
+
+  it("keeps sessions when a file switches model and then returns", () => {
+    const rows = [
+      record(),
+      record({ sessionId: "s2" }),
+      record({ model: "other" }),
+      record({ sessionId: "s3" }),
+      record(),
+    ];
+    const { buckets } = preAggregateFileRecords(rows, { rates, timeZone: "UTC" });
+    expect(buckets.map((b) => [b.model, b.records, b.sessionIds])).toEqual([
+      ["claude-fable-5", 2, ["session-a"]],
+      ["claude-fable-5", 1, ["s2"]],
+      ["other", 1, ["session-a"]],
+      ["claude-fable-5", 1, ["s3"]],
+    ]);
+  });
 });
