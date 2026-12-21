@@ -1004,6 +1004,25 @@
       "supportsTranslation": false
     },
     {
+      "id": "handy-computer/granite-speech-5.0-470m-turboctc-gguf",
+      "revision": "2b0b44d0d6c8b94a2e4f04a2cf3ec6a5c054463b",
+      "name": "Granite Speech 5.0 470M TurboCTC",
+      "description": "Extremely fast English transcription, best on GPU",
+      "filename": "granite-speech-5.0-470m-turboctc-Q8_0.gguf",
+      "size": 505606496,
+      "sha256": "0408fe0b33be19af5be423d8ba6b43768608b6f065e1ac97b78c84b55c140738",
+      "license": "apache-2.0",
+      "languages": ["en"],
+      "benchmark": {
+        "accuracy": { "en": { "grade": "A-", "errorPercent": 4.61 } },
+        "secondsPer30s": { "cpu": 1.7401392111368912, "accelerated": 1.312048983162038 }
+      },
+      "recommended": false,
+      "supportsStreaming": false,
+      "supportsLanguageDetection": false,
+      "supportsTranslation": false
+    },
+    {
       "id": "handy-computer/granite-speech-4.1-2b-gguf",
       "revision": "58e7710fd7039ded5a185668eef5f71ca5d9d919",
       "name": "Granite Speech 4.1 2B",

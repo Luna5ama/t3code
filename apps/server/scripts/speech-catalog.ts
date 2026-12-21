@@ -28,7 +28,7 @@ const ASR_FAMILIES = new Set([
   "gigaam",
   "granite_speech",
   "granite_speech_nar",
-  "granite5_ctc",
+  "granite_speech5_ctc",
   "medasr",
 ]);
 
