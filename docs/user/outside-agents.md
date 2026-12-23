@@ -49,6 +49,7 @@ On the server machine itself, drive threads directly without OAuth:
 ```sh
 id=$(t3 thread start . "Find why the tests are slow")
 t3 thread send "$id" "Now fix it" --wait
+t3 thread send "$id" "Start over: review the diff" --fresh
 t3 thread show "$id"
 t3 thread configure "$id" --provider codex --model gpt-5.5
 t3 thread list
@@ -57,7 +58,7 @@ t3 thread list
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - `--settle-when-done` on `start` or `send` moves the thread out of the active list once that turn and its background work end, so a script need not wait for it. A failed or stopped turn, or a message someone sends meanwhile, keeps it active so you notice.
-- `send --fresh-context` starts the agent without the thread's earlier context, like `/clear`.
 - `t3 thread settle|unsettle|archive|unarchive|pin|unpin|mute|unmute|mark-unread <id>` and `t3 thread snooze <id> --until <time>` organize a thread. Settling fails while the thread is working.
 - `t3 thread configure` prints a thread's provider and model. With `--provider` and `--model` (and `--option`), it saves them right away, as the `t3_thread_configure` tool does. A running turn keeps its model, and the next turn uses the new one. A running turn blocks a provider change.
-- `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
+- To start a fresh provider session in the same thread, pass `--fresh` to `t3 thread send`. The composer's `/clear` does not work here: `t3 thread send` passes it to the provider as ordinary message text.
+- `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn. With `--fresh` it exits with an error until the question is answered.
