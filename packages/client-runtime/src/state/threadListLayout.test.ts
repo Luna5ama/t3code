@@ -1,4 +1,4 @@
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { mSource, type M } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -37,7 +37,7 @@ it("offers the matching pin action in the title menu only for eligible threads",
   expect(threadTitleActions({ ...thread, archivedAt: NOW }, NOW)).toBeNull();
 });
 
-it("keeps flat project-folder rows in send order when threads share a hidden group", () => {
+it("leaves folder threads in send order for each folder to group", () => {
   const group = { id: "group-a", name: "Alpha" };
   const at = (minute: number) => `2026-06-01T00:0${minute}:00.000Z`;
   const thread = (id: string, sentAt: string, inGroup: boolean) => ({
@@ -229,6 +229,96 @@ describe("buildThreadListItems", () => {
       "list-snoozed-shelf",
       "group:snoozed:group-b:true:true",
       `${settledOpen!.id}:end=true:active=true:wake=false:div=false`,
+    ]);
+  });
+
+  it("lists each project folder's part of a group under its own heading", () => {
+    const group = { id: "group-a", name: "Alpha" };
+    const [web, api] = [ProjectId.make("web"), ProjectId.make("api")];
+    const thread = (id: string, projectId: ProjectId, minute: number, grouped = false) => ({
+      ...active!,
+      id: ThreadId.make(id),
+      projectId,
+      createdAt: "2026-06-01T00:00:00.000Z",
+      latestUserAuthoredMessageAt: `2026-06-01T00:${String(minute).padStart(2, "0")}:00.000Z`,
+      group: grouped ? group : null,
+    });
+    const threads = [
+      thread("web-latest", web, 50),
+      thread("web-a1", web, 40, true),
+      ...[30, 29, 28, 27].map((minute) => thread(`web-${minute}`, web, minute)),
+      thread("web-hidden", web, 20),
+      // Older than the hidden row, but listed with its group.
+      thread("web-a2", web, 10, true),
+      thread("api-latest", api, 5),
+      thread("api-a", api, 4, true),
+    ];
+    const rowsFor = (options: {
+      readonly toggled?: string[];
+      readonly closed?: string[];
+      readonly selected?: string;
+    }) =>
+      buildThreadListRowItems({
+        ...buildThreadListItems({
+          threads,
+          environmentId: null,
+          searchQuery: "",
+          now: NOW,
+          projectFolders: {
+            groups: [web, api].map((projectId) => ({
+              key: projectId,
+              memberProjectRefs: [{ environmentId: active!.environmentId, projectId }],
+            })),
+            collapsedKeys: new Set(options.closed),
+            showAllKeys: new Set(),
+          },
+          toggledGroupKeys: new Set(options.toggled),
+          selectedThreadKey: `${active!.environmentId}:${options.selected}`,
+        }),
+        pendingTasks: [],
+      });
+    const summary = (rows: ReturnType<typeof rowsFor>) =>
+      rows.map((row) =>
+        row.type === "list-thread"
+          ? `${row.item.outline ? "- " : ""}${row.item.thread.id}`
+          : row.type === "list-group"
+            ? `group ${row.heading.count}`
+            : row.type === "list-project-folder-more"
+              ? `more ${row.hiddenCount}`
+              : row.key,
+      );
+    const webFolder = "list-project-folder:web";
+    const apiFolder = "list-project-folder:api";
+    const ungrouped = ["web-30", "web-29", "web-28", "web-27", "more 1"];
+
+    const open = rowsFor({});
+    expect(summary(open)).toEqual([
+      webFolder,
+      "web-latest",
+      "group 2",
+      "- web-a1",
+      "- web-a2",
+      ...ungrouped,
+      apiFolder,
+      "api-latest",
+      "group 1",
+      "- api-a",
+    ]);
+    expect(new Set(open.map((row) => row.key)).size).toBe(open.length);
+    expect(summary(rowsFor({ toggled: [group.id] }))).toEqual([
+      webFolder,
+      "web-latest",
+      "group 2",
+      ...ungrouped,
+      apiFolder,
+      "api-latest",
+      "group 1",
+    ]);
+    // A closed folder lists the open thread without its group.
+    expect(summary(rowsFor({ closed: [web, api], selected: "web-a2" }))).toEqual([
+      webFolder,
+      "web-a2",
+      apiFolder,
     ]);
   });
 

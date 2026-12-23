@@ -1658,6 +1658,59 @@ describe("sidebar thread group collapse", () => {
 });
 
 describe("sidebar thread group rows", () => {
+  it("lists a group in each project folder that has its threads", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const collapsedKey = "t3code:sidebar:collapsed-groups";
+    window.localStorage.removeItem(collapsedKey);
+    stack.defer(() => window.localStorage.removeItem(collapsedKey));
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const projects = [project("web"), project("api")];
+    const group = { id: "folder-group", name: "Release" };
+    vi.mocked(useProjects).mockReturnValue(projects);
+    vi.mocked(useQuietThreadShells).mockReturnValue(
+      projects.flatMap(({ environmentId, id }) =>
+        ["one", "two", "alone"].map((name) =>
+          makeThreadFixture({
+            environmentId,
+            projectId: id,
+            id: ThreadId.make(`${id}-${name}`),
+            title: `${id} ${name}`,
+            ...(name === "alone" ? {} : { group }),
+          }),
+        ),
+      ),
+    );
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([projects[0]!.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-72 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const headings = () =>
+      [...screen.container.querySelectorAll<HTMLElement>('[data-sidebar-row^="group:"]')].map(
+        (heading) => [heading.dataset.sidebarParent, heading.getAttribute("aria-expanded")],
+      );
+    const groupedRows = () =>
+      screen.container.querySelectorAll('[data-testid="sidebar-row-outline"]').length;
+    await expect.poll(groupedRows).toBe(4);
+    const folders = [
+      ...screen.container.querySelectorAll<HTMLElement>("[data-project-folder]"),
+    ].map((folder) => folder.dataset.sidebarRow);
+    expect(headings()).toEqual(folders.map((folder) => [folder, "true"]));
+    await userEvent.click(screen.getByRole("button", { name: /^Release/ }).first());
+    await expect.poll(groupedRows).toBe(0);
+    expect(headings()).toEqual(folders.map((folder) => [folder, "false"]));
+  });
+
   // regression: #62559 grouped rows drew the project icon after the layout hid it
   it("hides the project icon on a grouped row when the layout hides it", async () => {
     const previousSettings = getClientSettings();

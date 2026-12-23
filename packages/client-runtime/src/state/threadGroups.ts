@@ -213,12 +213,16 @@ export function threadGroupRows(
   threads: readonly EnvironmentThreadShell[],
   icons: ReturnType<typeof threadGroupIcons>,
   loaded: readonly EnvironmentThreadShell[] = threads,
+  /** A project folder names the project, so its rows never differ by project. */
+  inProjectFolder = false,
 ) {
   const rows = new Map<EnvironmentThreadShell, ThreadGroupRow>();
   const loadedGroups = loaded === threads ? null : threadGroups(loaded);
   for (const [id, members] of threadGroups(threads)) {
     const icon = icons.get(id);
-    const differences = groupDifferences(members, (t) => `${t.environmentId}:${t.projectId}`);
+    const differences = groupDifferences(members, (t) =>
+      inProjectFolder ? "" : `${t.environmentId}:${t.projectId}`,
+    );
     const more = (loadedGroups?.get(id)?.length ?? 0) > members.length ? "+" : "";
     for (const thread of members) {
       rows.set(thread, {
