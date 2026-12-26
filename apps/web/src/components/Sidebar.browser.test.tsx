@@ -1,3 +1,4 @@
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -39,13 +40,14 @@ import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
+  readEnvironmentThreadGroupsEnabled,
   readThreadShell,
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1709,6 +1711,24 @@ describe("sidebar thread group rows", () => {
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
     const projects = [project("web"), project("api")];
+    const move = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useOrchestrationCommand).mockReturnValue(move);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([projects[0]!.environmentId]);
+    vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    stack.defer(() => {
+      for (const fn of [
+        useOrchestrationCommand,
+        useConnectedEnvironmentIds,
+        readEnvironmentThreadGroupsEnabled,
+        readEnvironmentScope,
+        useEnvironmentScope,
+        readEnvironmentServerConfigLoaded,
+      ])
+        vi.mocked(fn).mockRestore();
+    });
     const group = { id: "folder-group", name: "Release" };
     vi.mocked(useProjects).mockReturnValue(projects);
     vi.mocked(useQuietThreadShells).mockReturnValue(
@@ -1744,6 +1764,27 @@ describe("sidebar thread group rows", () => {
       ...screen.container.querySelectorAll<HTMLElement>("[data-project-folder]"),
     ].map((folder) => folder.dataset.sidebarRow);
     expect(headings()).toEqual(folders.map((folder) => [folder, "true"]));
+    const alone = screen.container.querySelector<HTMLElement>('[data-thread-item*="web-alone"]')!;
+    const targets = [
+      ...screen.container.querySelectorAll<HTMLElement>('[data-sidebar-row^="group:"]'),
+    ];
+    const own = targets.find((t) => t.dataset.sidebarRow?.includes("web"))!;
+    const other = targets.find((t) => t !== own)!;
+    await userEvent.dragAndDrop(alone, other);
+    expect(move).not.toHaveBeenCalled();
+    await userEvent.dragAndDrop(alone, own);
+    await expect.poll(() => move.mock.calls.length).toBe(1);
+    expect(move.mock.calls[0]?.[0].input).toMatchObject({ threadId: "web-alone", group });
+    move.mockClear();
+    await userEvent.dragAndDrop(own, alone);
+    await expect.poll(() => move.mock.calls.length).toBe(1);
+    expect(move.mock.calls[0]?.[0].input).toMatchObject({ threadId: "web-alone", group });
+    move.mockClear();
+    const member = screen.container.querySelector<HTMLElement>('[data-thread-item*="web-one"]')!;
+    const folder = screen.container.querySelector<HTMLElement>('[data-project-folder*="web"]')!;
+    await userEvent.dragAndDrop(member, folder);
+    await expect.poll(() => move.mock.calls.length).toBe(1);
+    expect(move.mock.calls[0]?.[0].input).toMatchObject({ threadId: "web-one", group: null });
     await userEvent.click(screen.getByRole("button", { name: /^Release/ }).first());
     await expect.poll(groupedRows).toBe(0);
     expect(headings()).toEqual(folders.map((folder) => [folder, "false"]));
