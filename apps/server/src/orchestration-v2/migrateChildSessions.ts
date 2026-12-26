@@ -1,4 +1,5 @@
-import { CommandId, EnvironmentId, ThreadGroup, ThreadId } from "@t3tools/contracts";
+import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

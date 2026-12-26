@@ -1,3 +1,6 @@
+import { mobilePreferencesAtom } from "../../state/preferences";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { projectThreadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import { groupDraft, threadGroupEdits } from "@t3tools/client-runtime/thread-group-editor";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -11,7 +14,8 @@ import {
   type ThreadGroupHeadingAction,
   type ThreadListGroupHeading,
 } from "@t3tools/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, type ThreadGroup } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import { getMessages, type M, msg, part, plural } from "gt-react-native";
 
@@ -91,9 +95,7 @@ async function setThreadGroups(changes: ReadonlyArray<GroupChange>) {
 }
 
 export function joinThreadGroup(input: Thread, groupId: string, m: M) {
-  const group = appAtomRegistry
-    .get(environmentThreadShells.listedThreadGroupsAtom)
-    .find((candidate) => candidate.id === groupId);
+  const group = groupsForThread(input).find((candidate) => candidate.id === groupId);
   if (!group) return;
   const thread = liveThread(input);
   if (thread.group?.id === group.id || !canChange([thread], m)) return;
@@ -121,9 +123,9 @@ export function addThreadToNewGroup(input: Thread, m: M) {
       const name = threadGroupName(value);
       if (name === null) return;
       // Match only offered groups so typing a name cannot silently reopen a settled group.
-      const group = appAtomRegistry
-        .get(environmentThreadShells.listedThreadGroupsAtom)
-        .find((listed) => listed.name.toLowerCase() === name.toLowerCase()) ?? {
+      const group = groupsForThread(thread).find(
+        (listed) => listed.name.toLowerCase() === name.toLowerCase(),
+      ) ?? {
         id: uuidv4(),
         name,
       };
@@ -199,4 +201,15 @@ export function runThreadGroupHeadingAction(
     case "cannot-snooze":
       Dialog.alert(m(msg("Could not snooze group")), m(plan.reason));
   }
+}
+
+export function groupsForThread(thread: Thread) {
+  const prefs = appAtomRegistry.get(mobilePreferencesAtom);
+  const locked = AsyncResult.isSuccess(prefs) && prefs.value.boringSidebarEnabled;
+  return locked
+    ? projectThreadGroups(
+        appAtomRegistry.get(environmentThreadShells.navigationThreadShellsAtom),
+        thread,
+      )
+    : appAtomRegistry.get(environmentThreadShells.listedThreadGroupsAtom);
 }
