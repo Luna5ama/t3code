@@ -228,6 +228,7 @@ internal val PIERRE_SYMBOLS: Map<String, String> = mapOf(
   "tray.and.arrow.up" to "ic_pierre_share",
   "user.exclamation" to "ic_pierre_hand_raised",
   "waveform" to "ic_pierre_waveform",
+  "waveform.path.ecg" to "ic_pierre_activity",
   "wifi" to "ic_pierre_wifi",
   "wifi.slash" to "ic_pierre_wifi_slash",
   "wrench" to "ic_pierre_wrench",

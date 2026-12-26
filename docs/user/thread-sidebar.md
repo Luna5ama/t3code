@@ -121,6 +121,14 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
 - **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy link** in the thread menu (or **Copy thread** on mobile) to force a thread link, or **Copy other → Thread ID** for scripts and the `t3` CLI.
 
+## See every active agent
+
+**Status** lists every agent that is under way on your connected machines, subagents included. It is at the bottom of the sidebar on web and desktop, and beside **Usage** on mobile (or under **Settings** when the tab bar is full).
+
+- **Running** agents are working now. **Waiting** agents are held up: they need your approval or answer, wait on other agents or background work, are queued, or their machine is offline. Those that need you come first. An agent that asked a question but keeps working stays under **Running**.
+- **Models and effort** counts the agents on each model and reasoning effort. An effort is left out when the model has none or the provider does not report it.
+- Select an agent to open its thread. Threads hidden by your tag filter are left out.
+
 ## Usage limits, subagents, and thread details
 
 - **Usage limits**: When a provider hits a rate/usage limit (**Limited**), press **Resume** in an empty composer after reset (or send a message). If the provider reports a reset time, choose **Resume at reset** or **Snooze until reset**—or enable defaults in **Settings → Threads** (**Resume after usage limits** / **Snooze until limits reset**). If the provider refuses a scheduled resume without giving a new reset time, T3 Code retries after 2, 5, and 15 minutes. Choose **Cancel auto-resume** or stop the thread to cancel the next retry.

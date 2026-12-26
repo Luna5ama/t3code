@@ -1,4 +1,5 @@
 import {
+  ActivityIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
@@ -284,6 +285,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
+  const handleStatusClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/status" });
+  };
+
   const handleWrappedClick = () => {
     closeMobileSidebar();
     void navigate({ to: "/wrapped" });
@@ -342,6 +348,15 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
               onClick={handleUsageClick}
+            />
+          ) : null}
+          {!hiddenEntries.includes("status") ? (
+            <SidebarUtilityItem
+              icon={<ActivityIcon />}
+              label={gt({
+                context: "sidebar link to the page of running and waiting agents",
+              })`Status`}
+              onClick={handleStatusClick}
             />
           ) : null}
           <SidebarUtilityItem

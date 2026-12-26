@@ -10,6 +10,7 @@ import {
 } from "nitro-ui-navigation";
 
 import pullRequestIcon from "./assets/pull-request.png";
+import activityIcon from "./ui/icons/pierre/activity.svg";
 import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
 import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
@@ -33,6 +34,7 @@ import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayou
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
+import { StatusScreen } from "./features/status/StatusScreen.tsx";
 import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
 import { WrappedScreen } from "./features/wrapped/WrappedScreen.tsx";
@@ -138,6 +140,25 @@ function IssuesTab() {
   );
 }
 
+function StatusTab() {
+  const m = useMessages();
+  return (
+    <TabStack.Navigator
+      tabName="StatusTab"
+      initialRouteName="StatusList"
+      screenOptions={routePresentation}
+      placeholder={<SplitEmptyDetail kind="chats" />}
+    >
+      <TabStack.Screen
+        name="StatusList"
+        component={StatusScreen}
+        options={{ title: m(msg({ context: "page of running and waiting agents" })`Status`) }}
+      />
+      {detailScreens(m)}
+    </TabStack.Navigator>
+  );
+}
+
 function UsageTab() {
   const m = useMessages();
   return (
@@ -166,6 +187,7 @@ const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   pullRequests: "PullRequests",
   issues: "IssuesTab",
   usage: "UsageTab",
+  status: "StatusTab",
 };
 
 export function App() {
@@ -366,6 +388,21 @@ function TabsScreen() {
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
                       android: barChartFillIcon,
+                    }),
+                  }}
+                />
+              );
+            case "status":
+              return (
+                <Tabs.Screen
+                  key="StatusTab"
+                  name="StatusTab"
+                  component={StatusTab}
+                  options={{
+                    title: m(NAVIGATION_TAB_LABELS.status),
+                    tabBarIcon: Platform.select({
+                      ios: { sfSymbol: "waveform.path.ecg" },
+                      android: activityIcon,
                     }),
                   }}
                 />

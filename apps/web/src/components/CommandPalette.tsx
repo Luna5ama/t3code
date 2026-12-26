@@ -61,6 +61,7 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  ActivityIcon,
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
@@ -2115,6 +2116,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:status",
+    searchTerms: ["status", "agents", "running", "waiting", "active", "subagents", "activity"],
+    title: gt`Open agent status`,
+    icon: <ActivityIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/status" });
     },
   });
 

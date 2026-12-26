@@ -120,6 +120,7 @@ function WorkspaceRootContent() {
   // Settings is a workspace tab too; its list takes the place of the selected tab's.
   const settingsOpen = workspace.settingsOpen;
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
+  const drawsOwnHeader = state.selectedTab === "usage" || state.selectedTab === "status";
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
       columnWidth={width}
@@ -142,7 +143,7 @@ function WorkspaceRootContent() {
                 : 16
               : WORKSPACE_DOCK.height + WORKSPACE_DOCK.bottomGap + 16);
   const sectionCompose = useSectionHeaderCompose();
-  const usageComposeButton =
+  const ownHeaderComposeButton =
     sectionCompose !== null ? (
       <Toolbar.Button
         identifier="workspace-compose"
@@ -193,8 +194,8 @@ function WorkspaceRootContent() {
           }}
         />
         <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>
-          {/* Usage draws its own header, and skips its body itself. */}
-          {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (
+          {/* Usage and Status draw their own header, and skip their body themselves. */}
+          {headerOnly && (settingsOpen || !drawsOwnHeader) ? null : settingsOpen ? (
             <WorkspaceSettingsList />
           ) : enabled.length === 0 ? (
             <WorkspaceNoTabs />
@@ -207,7 +208,7 @@ function WorkspaceRootContent() {
           ) : (
             <WorkspaceExtraTab
               tab={state.selectedTab}
-              headerTrailing={state.selectedTab === "usage" ? usageComposeButton : undefined}
+              headerTrailing={drawsOwnHeader ? ownHeaderComposeButton : undefined}
             />
           )}
         </SafeAreaInsetsContext>
@@ -218,7 +219,7 @@ function WorkspaceRootContent() {
           workspaceUsesColumns(state.selectedTab) ? (
           <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
         ) : (
-          <WorkspaceSectionToolbar showCompose={state.selectedTab !== "usage"} />
+          <WorkspaceSectionToolbar showCompose={!drawsOwnHeader} />
         )}
       </View>
     </WorkspaceTabsContext>

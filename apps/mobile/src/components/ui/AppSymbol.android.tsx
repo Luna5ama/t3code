@@ -1,6 +1,7 @@
 import type { Icon } from "@tabler/icons-react-native/types";
 /* Package-root imports eagerly register the entire Tabler icon set in Metro. */
 import IconAdjustmentsHorizontal from "@tabler/icons-react-native/IconAdjustmentsHorizontal";
+import IconActivity from "@tabler/icons-react-native/IconActivity";
 import IconAlarm from "@tabler/icons-react-native/IconAlarm";
 import IconAlarmFilled from "@tabler/icons-react-native/IconAlarmFilled";
 import IconAlignLeft from "@tabler/icons-react-native/IconAlignLeft";
@@ -207,6 +208,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   camera: IconCamera,
   car: IconCar,
   "chart.bar.xaxis": IconChartBar,
+  "waveform.path.ecg": IconActivity,
   checkmark: IconCheck,
   "checkmark.circle": IconCircleCheck,
   "checkmark.circle.fill": IconCircleCheckFilled,

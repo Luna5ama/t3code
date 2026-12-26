@@ -125,6 +125,7 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   environments: "desktopcomputer",
   scheduledTasks: "clock",
   usage: "chart.bar.xaxis",
+  status: "waveform.path.ecg",
   wrapped: "star",
   archive: "archivebox",
   triage: "stethoscope",
@@ -487,6 +488,13 @@ function OpenCommandPaletteContent() {
         title: m(msg({ context: "command, opens usage settings" })`Usage`),
         searchTerms: ["limits", "accounts", "quota"],
         run: () => openAppLink({ kind: "usage" }),
+      },
+      {
+        key: "status",
+        kind: "action",
+        title: m(msg("Open agent status")),
+        searchTerms: ["status", "agents", "running", "waiting", "models", "effort"],
+        run: () => openAppLink({ kind: "status" }),
       },
       {
         key: "archive",

@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { type NavigationTab } from "./navigation-tab-order";
+import type { WorkspacePageTab } from "./workspace-tabs-state";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
+import { StatusScreen } from "../../status/StatusScreen";
 import { UsageRouteScreen } from "../../usage/UsageRouteScreen";
 import { WorkflowsScreen } from "../../workflows/WorkflowsScreen";
 
 export function WorkspaceExtraTab(props: {
-  readonly tab: Extract<NavigationTab, "usage" | "workflows">;
+  readonly tab: WorkspacePageTab;
   readonly headerTrailing?: ReactNode;
 }) {
   return (
@@ -13,6 +14,8 @@ export function WorkspaceExtraTab(props: {
       <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
       {props.tab === "workflows" ? (
         <WorkflowsScreen />
+      ) : props.tab === "status" ? (
+        <StatusScreen headerTrailing={props.headerTrailing} />
       ) : (
         <UsageRouteScreen workspace headerTrailing={props.headerTrailing} />
       )}

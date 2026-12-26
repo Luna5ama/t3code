@@ -250,6 +250,7 @@ const SYMBOLS: Record<string, string> = {
   "tray.and.arrow.up": "IconShare",
   "user.exclamation": "IconHandRaised",
   waveform: "IconWaveform",
+  "waveform.path.ecg": "IconActivity",
   wifi: "IconWifi",
   "wifi.slash": "IconWifiSlash",
   wrench: "IconWrench",

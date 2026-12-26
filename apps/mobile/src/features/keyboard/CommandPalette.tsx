@@ -110,6 +110,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   toggleBoringSidebar: "folder",
   environments: "desktopcomputer",
   usage: "chart.bar.xaxis",
+  status: "waveform.path.ecg",
   wrapped: "star",
   archive: "archivebox",
   files: "doc.text",
@@ -414,6 +415,13 @@ export function CommandPalette(props: {
         title: gt({ context: "command, opens usage settings" })`Usage`,
         searchTerms: ["limits", "accounts", "quota"],
         run: () => openSettings(navigation, "SettingsUsage"),
+      },
+      {
+        key: "status",
+        kind: "action",
+        title: gt`Open agent status`,
+        searchTerms: ["status", "agents", "running", "waiting", "models", "effort"],
+        run: () => selectTab("status"),
       },
       {
         key: "archive",

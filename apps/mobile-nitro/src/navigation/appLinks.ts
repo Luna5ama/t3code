@@ -10,6 +10,7 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 export type AppLink =
   | { readonly kind: "chats" }
   | { readonly kind: "usage" }
+  | { readonly kind: "status" }
   | { readonly kind: "workflows" }
   | { readonly kind: "workflow-run"; readonly environmentId: string; readonly runId: string }
   | { readonly kind: "new-chat"; readonly promptSearch?: string }
@@ -147,6 +148,7 @@ export type SettingsLinkScreen =
         | "OverflowPullRequests"
         | "OverflowIssues"
         | "OverflowUsage"
+        | "OverflowStatus"
       >;
     };
 

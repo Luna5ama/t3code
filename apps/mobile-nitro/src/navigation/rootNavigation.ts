@@ -420,6 +420,18 @@ export function openAppLink(link: AppLink): void {
         );
       }
       return;
+    case "status":
+      if (hasTab("StatusTab")) {
+        container.navigate("Tabs", { screen: "StatusTab" });
+      } else {
+        showDetailInTab(
+          "SettingsTab",
+          { name: "OverflowStatus" },
+          [],
+          (route) => route.name === "OverflowStatus",
+        );
+      }
+      return;
     case "workflows":
       selectForgeList("workflows");
       container.navigate("Tabs", {

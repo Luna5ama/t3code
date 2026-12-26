@@ -14,6 +14,7 @@ import { HomeScreen } from "../home/HomeScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
 import { UsageAccountScreen } from "../usage/UsageAccountScreen.tsx";
+import { StatusScreen } from "../status/StatusScreen.tsx";
 import { UsageScreen } from "../usage/UsageScreen.tsx";
 import {
   AboutScreen,
@@ -521,6 +522,14 @@ export function SettingsTab() {
         component={UsageScreen}
         getId={() => "OverflowUsage"}
         options={{ title: m(msg({ context: "navigation tab, provider usage limits" })`Usage`) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowStatus"
+        component={StatusScreen}
+        getId={() => "OverflowStatus"}
+        options={{
+          title: m(msg({ context: "page of running and waiting agents" })`Status`),
+        }}
       />
       <SettingsStack.Screen
         name="UsageAccount"
