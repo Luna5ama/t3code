@@ -80,7 +80,7 @@ Enable **Settings → Labs → Boring sidebar (group by project)** on each devic
 
 [Thread groups](#thread-groups-beta) appear inside each folder at the position of their most recently messaged thread. New group choices stay within the current project. Existing groups spanning several projects still have a heading in each folder and collapse together.
 
-On web and desktop, drag a thread onto a group heading or member to join it. Drag a heading onto an ungrouped thread to add that thread, or onto another group to merge the displayed members into it. Drag a member back to its project heading to leave the group. To move it to another project by dragging, first remove it from the group, then drop it on the destination folder to open **Move to project…** with that project first. Dragging to the composer still works.ds
+On web and desktop, drag a thread onto a group heading or member to join it. Drag a heading onto an ungrouped thread to add that thread, or onto another group to merge the displayed members into it. Drag a member back to its project heading to leave the group. To move it to another project by dragging, first remove it from the group, then drop it on the destination folder to open **Move to project…** with that project first. Dragging to the composer still works.
 
 On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
 
