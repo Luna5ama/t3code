@@ -801,6 +801,7 @@ export function EnvironmentProviderSettings({
         environmentId={environmentId}
         environmentLabel={environmentLabel}
         sources={settings.usageLimitSources}
+        providers={serverProviders}
         readOnly={readOnly}
       />
 

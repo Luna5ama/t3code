@@ -8,6 +8,7 @@ import type { ProvidersEnvironment } from "./providersMatrix.ts";
 import {
   buildUsageSourceRows,
   saveUsageSource,
+  toggleUsageSourceEnvironment,
   usageSourceForm,
   usageSourceId,
   usageSourceView,
@@ -42,6 +43,78 @@ describe("adding usage limit sources", () => {
       );
     },
   );
+});
+
+it("saves Command Code as an http source, which released clients can read", () => {
+  const environment = {
+    environmentId: EnvironmentId.make("a"),
+    label: "a",
+    machine: "laptop",
+    online: true,
+    canManage: true,
+    canWriteSettings: true,
+    providers: [],
+    config: { settings: DEFAULT_SERVER_SETTINGS },
+  } as unknown as ProvidersEnvironment;
+  const form = { ...usageSourceForm([environment], null), kind: "commandCode" as const };
+  expect(usageSourceView(form, [environment]).problems.has("key")).toBe(true);
+  const { source } = usageSourceView({ ...form, key: { ...form.key, text: "key" } }, [environment]);
+  expect(source).toEqual({
+    kind: "http",
+    url: "https://api.commandcode.ai",
+    managementKey: "key",
+    enabled: true,
+  });
+});
+
+it("keeps each environment's own instance unless another is picked", async () => {
+  const environment = (id: string, providerInstanceId: string) =>
+    ({
+      environmentId: EnvironmentId.make(id),
+      label: id,
+      machine: "laptop",
+      online: true,
+      canManage: true,
+      canWriteSettings: true,
+      providers: [],
+      config: {
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          usageLimitSources: {
+            cc: {
+              kind: "http",
+              url: "https://api.commandcode.ai",
+              managementKey: "marker",
+              providerInstanceId,
+              enabled: true,
+            },
+          },
+        },
+      },
+    }) as unknown as ProvidersEnvironment;
+  const environments = [environment("a", "dsh"), environment("b", "pi")];
+  const saved = async (form: ReturnType<typeof usageSourceForm>) => {
+    const view = usageSourceView(form, environments);
+    const written: unknown[] = [];
+    await saveUsageSource(
+      view.targets.chosen,
+      form,
+      view.source!,
+      (id) =>
+        environments.find(({ environmentId }) => environmentId === id)?.config?.settings
+          .usageLimitSources,
+      async (_, { usageLimitSources }) => {
+        written.push(...Object.values(usageLimitSources).map((entry) => entry?.providerInstanceId));
+        return AsyncResult.success(null);
+      },
+    );
+    return written;
+  };
+  const form = usageSourceForm(environments, buildUsageSourceRows(environments)[0]!);
+  expect(await saved({ ...form, label: "Work" })).toEqual(["dsh", "pi"]);
+  const only = toggleUsageSourceEnvironment(form, environments[1]!.environmentId);
+  expect(usageSourceView(only, environments).providerInstanceId).toBe("dsh");
+  expect(await saved({ ...only, providerInstanceId: null })).toEqual([undefined]);
 });
 
 describe("editing a usage limit source", () => {

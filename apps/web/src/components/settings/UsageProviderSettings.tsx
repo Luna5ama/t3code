@@ -1,13 +1,16 @@
 import {
   type UsageSourceKind,
+  USAGE_SOURCE_KINDS,
+  usageSourceKind,
   usageSourceKindLabel,
   usageSourceName,
 } from "@t3tools/client-runtime/usage-sources";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { LinkIcon, NetworkIcon, PlusIcon } from "lucide-react";
+import { GaugeIcon, LinkIcon, NetworkIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -23,18 +26,20 @@ import {
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
-const KIND_ICONS = { cliproxy: NetworkIcon, http: LinkIcon };
+const KIND_ICONS = { commandCode: GaugeIcon, cliproxy: NetworkIcon, http: LinkIcon };
 
 /** Rows that list, add, edit, and remove the places one environment reads usage limits from. */
 export function UsageProviderSettings({
   environmentId,
   environmentLabel,
   sources,
+  providers,
   readOnly,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly sources: UnifiedSettings["usageLimitSources"];
+  readonly providers: ReadonlyArray<ServerProvider>;
   readonly readOnly: boolean;
 }) {
   const gt = useGT();
@@ -48,10 +53,11 @@ export function UsageProviderSettings({
     readonly id: UsageLimitSourceId;
     readonly name: string;
   } | null>(null);
-  const kinds: ReadonlyArray<{ readonly kind: UsageSourceKind; readonly description: string }> = [
-    { kind: "cliproxy", description: gt`Limits of every account a hub pools` },
-    { kind: "http", description: gt`Limits your own endpoint reports as JSON` },
-  ];
+  const descriptions: Record<UsageSourceKind, string> = {
+    commandCode: gt`Limits of your Command Code plan`,
+    cliproxy: gt`Limits of every account a hub pools`,
+    http: gt`Limits your own endpoint reports as JSON`,
+  };
 
   return (
     <>
@@ -66,14 +72,14 @@ export function UsageProviderSettings({
                 <T>Add source</T>
               </MenuTrigger>
               <MenuPopup align="end">
-                {kinds.map(({ kind, description }) => {
+                {USAGE_SOURCE_KINDS.map((kind) => {
                   const Icon = KIND_ICONS[kind];
                   return (
                     <MenuItem key={kind} onClick={() => setEditing({ kind, saved: null })}>
                       <Icon aria-hidden />
                       <span className="grid py-0.5">
                         <span>{usageSourceKindLabel(kind, m)}</span>
-                        <span className="text-xs text-muted-foreground">{description}</span>
+                        <span className="text-xs text-muted-foreground">{descriptions[kind]}</span>
                       </span>
                     </MenuItem>
                   );
@@ -89,7 +95,8 @@ export function UsageProviderSettings({
         {Object.entries(sources).map(([key, source]) => {
           const id = UsageLimitSourceId.make(key);
           const name = usageSourceName(source);
-          const Icon = KIND_ICONS[source.kind];
+          const kind = usageSourceKind(source);
+          const Icon = KIND_ICONS[kind];
           return (
             <SettingsItemRow
               key={id}
@@ -99,7 +106,7 @@ export function UsageProviderSettings({
               name={name}
               detail={
                 <>
-                  {usageSourceKindLabel(source.kind, m)} · <bdi dir="ltr">{source.url}</bdi>
+                  {usageSourceKindLabel(kind, m)} · <bdi dir="ltr">{source.url}</bdi>
                 </>
               }
               problem={
@@ -110,7 +117,7 @@ export function UsageProviderSettings({
               onEnabledChange={(enabled) =>
                 updateSettings({ usageLimitSources: { [id]: { ...source, enabled } } })
               }
-              onEdit={() => setEditing({ kind: source.kind, saved: { id, source } })}
+              onEdit={() => setEditing({ kind, saved: { id, source } })}
               onRemove={() => setRemoving({ id, name })}
             />
           );
@@ -122,6 +129,7 @@ export function UsageProviderSettings({
           environmentId={environmentId}
           environmentLabel={environmentLabel}
           sources={sources}
+          providers={providers}
           // A save that finishes after another dialog opened leaves that one open.
           onClose={() => setEditing((current) => (current === editing ? null : current))}
         />

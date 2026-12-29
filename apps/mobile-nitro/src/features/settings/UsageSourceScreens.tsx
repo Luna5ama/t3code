@@ -22,6 +22,9 @@ import {
   usageSourceError,
   type UsageSourceForm,
   usageSourceForm,
+  USAGE_SOURCE_KINDS,
+  usageSourceFixedUrl,
+  usageSourceKeyLabel,
   usageSourceKindLabel,
   usageSourceLock,
   usageSourceRowNote,
@@ -124,11 +127,16 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
   const m = useMessages();
   const navigation = useSettingsNavigation();
   const { environments } = useProviderAccounts();
-  const { targets, secretSources, problems, storedKey, keyNote, source } = usageSourceView(
-    form,
-    environments,
-    m,
-  );
+  const {
+    targets,
+    secretSources,
+    problems,
+    storedKey,
+    keyNote,
+    source,
+    instances,
+    providerInstanceId,
+  } = usageSourceView(form, environments, m);
   const { editing } = form;
   const { fixed } = targets;
   const saving = form.choice.saving.size > 0;
@@ -232,12 +240,14 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
             title={m(msg("Type"))}
             separated
             footer={
-              http
-                ? m(msg("Reads an endpoint the environment can reach."))
-                : m(msg("Shows every account the hub pools."))
+              form.kind === "commandCode"
+                ? m(msg("Shows the limits of the plan your API key belongs to."))
+                : http
+                  ? m(msg("Reads an endpoint the environment can reach."))
+                  : m(msg("Shows every account the hub pools."))
             }
           >
-            {(["cliproxy", "http"] as const).map((kind) => (
+            {USAGE_SOURCE_KINDS.map((kind) => (
               <ChoiceRow
                 key={kind}
                 title={usageSourceKindLabel(kind, m)}
@@ -253,14 +263,16 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
           separated
           problem={form.attempted ? problems.get("url") : undefined}
         >
-          <FieldRow
-            label={m(msg("URL"))}
-            placeholder="https://hub.example.ts.net:8318"
-            defaultValue={form.url}
-            verbatim
-            disabled={fixed}
-            onChange={(url) => change({ url })}
-          />
+          {usageSourceFixedUrl(form.kind) !== null ? null : (
+            <FieldRow
+              label={m(msg("URL"))}
+              placeholder="https://hub.example.ts.net:8318"
+              defaultValue={form.url}
+              verbatim
+              disabled={fixed}
+              onChange={(url) => change({ url })}
+            />
+          )}
           <FieldRow
             label={m(msg("Name"))}
             placeholder={m(msg({ context: "a field that can be left empty" })`Optional`)}
@@ -270,9 +282,9 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
           />
         </GroupedSection>
         {secretValueSections(m, {
-          title: http ? m(msg("Bearer token (optional)")) : m(msg("Management key")),
+          title: usageSourceKeyLabel(form.kind, m),
           setting: {
-            label: http ? m(msg("Bearer token (optional)")) : m(msg("Management key")),
+            label: usageSourceKeyLabel(form.kind, m),
             description:
               keyNote ?? m(msg("Stored on the environment and never returned to the app.")),
             placeholder: undefined,
@@ -285,6 +297,29 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
           saving: fixed,
           onChange: (key) => change({ key }),
         })}
+        {instances.length > 0 ? (
+          <GroupedSection
+            key="instance"
+            title={m(msg("Show in threads of"))}
+            separated
+            footer={m(
+              msg("Adds the limits to the thread details of this agent on web and desktop."),
+            )}
+          >
+            {[
+              { id: null, name: m(msg({ context: "no agent is picked" })`None`) },
+              ...instances,
+            ].map(({ id: instanceId, name }) => (
+              <ChoiceRow
+                key={instanceId ?? ""}
+                title={name}
+                selected={providerInstanceId === instanceId}
+                disabled={fixed}
+                onPress={() => change({ providerInstanceId: instanceId })}
+              />
+            ))}
+          </GroupedSection>
+        ) : null}
       </SettingsPage>
     </View>
   );

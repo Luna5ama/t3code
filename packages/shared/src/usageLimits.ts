@@ -24,6 +24,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
+import { parseUrl } from "./url.ts";
 
 const MINUTE = 60_000;
 
@@ -191,6 +192,17 @@ export function resolveNewThreadModelSelection(input: {
     fallback: { provider, resetsAt: window.resetsAt ?? null },
   };
 }
+
+export const COMMAND_CODE_API_URL = "https://api.commandcode.ai";
+
+/** Command Code is saved as an "http" source at its own API, since released clients refuse new kinds. */
+export const isCommandCodeSource = ({
+  kind,
+  url,
+}: {
+  readonly kind: string;
+  readonly url: string;
+}): boolean => kind === "http" && parseUrl(url)?.origin === COMMAND_CODE_API_URL;
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";
 export const CHATGPT_USAGE_LIMIT_CODE = "subscription_sharing_usage_limit_exceeded";

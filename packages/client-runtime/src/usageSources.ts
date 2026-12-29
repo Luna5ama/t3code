@@ -1,7 +1,10 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettings, UsageLimitSourceConfig } from "@t3tools/contracts/settings";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { parseUrl } from "@t3tools/shared/url";
+import { COMMAND_CODE_API_URL, isCommandCodeSource } from "@t3tools/shared/usageLimits";
 import { type M, mSource, msg } from "gt-i18n";
 
 import {
@@ -29,26 +32,67 @@ import {
   settingSecretSources,
 } from "./secretRequest.ts";
 import type { SwitchTarget } from "./scopedSwitch.ts";
+import { resolveProviderInstanceDisplayName } from "./state/providerInstanceDisplay.ts";
 import type { AtomCommandResult } from "./state/runtime.ts";
 
 type UsageSources = ServerSettings["usageLimitSources"];
-export type UsageSourceKind = UsageLimitSourceConfig["kind"];
+/** What a source is to the user. Settings save Command Code as an "http" source. */
+export type UsageSourceKind = UsageLimitSourceConfig["kind"] | "commandCode";
 
-export const usageSourceKindLabel = (kind: UsageSourceKind, resolve: M = mSource): string =>
-  kind === "http" ? resolve(msg("HTTP quota source")) : resolve(msg("CLIProxyAPI hub"));
+export const USAGE_SOURCE_KINDS = [
+  "cliproxy",
+  "commandCode",
+  "http",
+] as const satisfies ReadonlyArray<UsageSourceKind>;
+
+export const usageSourceKind = (
+  source: Pick<UsageLimitSourceConfig, "kind" | "url">,
+): UsageSourceKind => (isCommandCodeSource(source) ? "commandCode" : source.kind);
+
+export const savedUsageSourceKind = (kind: UsageSourceKind): UsageLimitSourceConfig["kind"] =>
+  kind === "commandCode" ? "http" : kind;
+
+/** The address a kind is always read from, or null when the user enters one. */
+export const usageSourceFixedUrl = (kind: UsageSourceKind): string | null =>
+  kind === "commandCode" ? COMMAND_CODE_API_URL : null;
+
+export function usageSourceKindLabel(kind: UsageSourceKind, resolve: M = mSource): string {
+  switch (kind) {
+    case "commandCode":
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+      return "Command Code";
+    case "http":
+      return resolve(msg("HTTP quota source"));
+    case "cliproxy":
+      return resolve(msg("CLIProxyAPI hub"));
+  }
+}
+
+export function usageSourceKeyLabel(kind: UsageSourceKind, resolve: M = mSource): string {
+  switch (kind) {
+    case "commandCode":
+      return resolve(msg("API key"));
+    case "http":
+      return resolve(msg("Bearer token (optional)"));
+    case "cliproxy":
+      return resolve(msg("Management key"));
+  }
+}
 
 /** The name given to a source, or the host it is read from. */
 export const usageSourceName = ({
   label,
   url,
 }: Pick<UsageLimitSourceConfig, "label" | "url">): string =>
-  label?.trim() || parseUrl(url)?.host || url;
+  label?.trim() ||
+  (parseUrl(url)?.origin === COMMAND_CODE_API_URL ? "Command Code" : parseUrl(url)?.host) ||
+  url;
 
 /** The ID to save a source under: that of the same one, or one no other source uses. */
 export function usageSourceId(
   url: string,
   sources: UsageSources,
-  kind: UsageSourceKind = "cliproxy",
+  kind: UsageLimitSourceConfig["kind"] = "cliproxy",
 ): UsageLimitSourceId {
   const saved = Object.entries(sources).find(
     ([, source]) => source.kind === kind && source.url === url,
@@ -65,6 +109,22 @@ export function usageSourceId(
     id = `${base}-${suffix}`;
   }
   return UsageLimitSourceId.make(id);
+}
+
+/** The instances whose threads can show a source, with the saved one even after it was removed. */
+export function usageSourceInstances(
+  providers: ReadonlyArray<ServerProvider>,
+  saved: ProviderInstanceId | null,
+): ReadonlyArray<{ readonly id: ProviderInstanceId; readonly name: string }> {
+  const instances = providers
+    .filter(({ enabled, instanceId }) => enabled || instanceId === saved)
+    .map((provider) => ({
+      id: provider.instanceId,
+      name: resolveProviderInstanceDisplayName(provider),
+    }));
+  return saved === null || instances.some(({ id }) => id === saved)
+    ? instances
+    : [...instances, { id: saved, name: saved }];
 }
 
 /** Why a source can't be saved with this address, or null when it can. */
@@ -93,7 +153,10 @@ export const usageSourceWithUrl = (
 export const usageSourceUrlTaken = (
   source: Pick<UsageLimitSourceConfig, "label" | "url">,
   resolve: M = mSource,
-): string => resolve(msg`${{ name: usageSourceName(source) }} already uses this URL.`);
+): string =>
+  isCommandCodeSource({ kind: "http", url: source.url })
+    ? resolve(msg("Command Code is already added."))
+    : resolve(msg`${{ name: usageSourceName(source) }} already uses this URL.`);
 
 /** Why a source can't be saved with this key, or null when it can. */
 export function usageSourceKeyProblem(
@@ -109,8 +172,9 @@ export function usageSourceKeyProblem(
     );
   }
   if (kind === "http" || key.value !== "") return null;
-  return key.leftBehind
-    ? usageSourceKeyNote(kind, resolve)
+  if (key.leftBehind) return usageSourceKeyNote(kind, resolve);
+  return kind === "commandCode"
+    ? resolve(msg("Enter the API key."))
     : resolve(msg("Enter the management key."));
 }
 
@@ -165,12 +229,12 @@ export function buildUsageSourceRows(
   );
   return sortMatrixRows(
     [...found].map(([key, cells]): UsageSourceRow => {
-      const { kind, url } = cells[0]!.source;
+      const { url } = cells[0]!.source;
       const label = cells.map(({ source }) => source.label?.trim()).find(Boolean);
       const name = usageSourceName({ label, url });
       return {
         key,
-        kind,
+        kind: usageSourceKind(cells[0]!.source),
         url,
         cells,
         name,
@@ -222,6 +286,8 @@ export interface UsageSourceForm {
   readonly url: string;
   readonly label: string;
   readonly key: SecretSettingDraft;
+  /** Undefined until picked, which keeps what each environment has. */
+  readonly providerInstanceId: ProviderInstanceId | null | undefined;
   readonly attempted: boolean;
   readonly choice: EnvironmentFormChoice<ProvidersEnvironment, SentUsageSource>;
 }
@@ -244,6 +310,7 @@ export function usageSourceForm(
       only === undefined || others.length > 0
         ? NO_KEY
         : secretSettingDraft(only.source.managementKey),
+    providerInstanceId: undefined,
     attempted: false,
     choice: environmentFormChoice(
       editing !== null
@@ -255,21 +322,29 @@ export function usageSourceForm(
   };
 }
 
-/** A reference names a secret of one environment, so it goes once the environments change. */
+/** A secret reference and an instance belong to one environment, so they go once the environments change. */
 export const toggleUsageSourceEnvironment = (
   form: UsageSourceForm,
   environmentId: EnvironmentId,
 ): UsageSourceForm => ({
   ...form,
   key: form.key.sourceId === null ? form.key : NO_KEY,
+  providerInstanceId: undefined,
   choice: toggleFormEnvironment(form.choice, environmentId),
 });
 
-export function hasUsageSourceInput({ editing, url, label, key }: UsageSourceForm): boolean {
+export function hasUsageSourceInput({
+  editing,
+  url,
+  label,
+  key,
+  providerInstanceId,
+}: UsageSourceForm): boolean {
   const opened = usageSourceForm([], editing);
   return (
     url.trim() !== opened.url ||
     label.trim() !== opened.label ||
+    providerInstanceId !== undefined ||
     (key.sourceId === null
       ? !isBlankSecretDraft(key)
       : key.sourceId !== opened.key.sourceId || key.text !== opened.key.text)
@@ -321,7 +396,15 @@ export function usageSourceView(
     picked.length === 1
       ? settingSecretSources(picked[0]!.config, saved[0]?.managementKey, resolve)
       : [];
-  const url = form.url.trim();
+  const providerInstanceId =
+    form.providerInstanceId === undefined
+      ? (saved[0]?.providerInstanceId ?? null)
+      : form.providerInstanceId;
+  const kind = savedUsageSourceKind(form.kind);
+  const url =
+    editing?.kind === "commandCode"
+      ? editing.url
+      : (usageSourceFixedUrl(form.kind) ?? form.url.trim());
   const label = form.label.trim();
   const key = secretSettingDraftValue(form.key, secretSources);
   const managementKey = typeof key === "string" ? key.trim() : key;
@@ -330,7 +413,7 @@ export function usageSourceView(
     (environment) =>
       usageSourceWithUrl(
         environment.config?.settings.usageLimitSources ?? {},
-        { kind: form.kind, url },
+        { kind, url },
         cellOn(environment)?.id,
       ) ?? [],
   )[0];
@@ -359,6 +442,12 @@ export function usageSourceView(
   return {
     targets,
     secretSources,
+    providerInstanceId,
+    /** Empty when no single environment is picked, or the kind can't be tied to an instance. */
+    instances:
+      form.kind === "commandCode" && picked.length === 1
+        ? usageSourceInstances(picked[0]!.providers, providerInstanceId)
+        : [],
     problems,
     /** Whether a key is saved for this address, which stays unless another is typed. */
     storedKey: keys.some(({ stored }) => stored),
@@ -370,10 +459,13 @@ export function usageSourceView(
       problems.size > 0 || managementKey === undefined
         ? null
         : ({
-            kind: form.kind,
+            kind,
             ...(label === "" ? {} : { label }),
             url,
             managementKey,
+            ...(form.kind === "commandCode" && form.providerInstanceId
+              ? { providerInstanceId: form.providerInstanceId }
+              : {}),
             enabled: true,
           } satisfies UsageLimitSourceConfig),
   };
@@ -397,7 +489,7 @@ const REMOVED: RefusedWrite = { refused: msg("This usage source no longer exists
 /** Adds the source to each environment, or saves the edited one there. */
 export async function saveUsageSource(
   environments: ReadonlyArray<ProvidersEnvironment>,
-  { editing, choice }: UsageSourceForm,
+  { editing, choice, providerInstanceId }: UsageSourceForm,
   source: UsageLimitSourceConfig,
   /** The environment's sources now, not when the form last rendered. */
   currentSources: (environmentId: EnvironmentId) => UsageSources | undefined,
@@ -437,6 +529,9 @@ export async function saveUsageSource(
       usageLimitSources: {
         [id]: {
           ...source,
+          ...(providerInstanceId === undefined && saved?.providerInstanceId
+            ? { providerInstanceId: saved.providerInstanceId }
+            : {}),
           managementKey: secretForUrlOrSaved(
             saved === undefined ? null : { url: saved.url, secret: saved.managementKey },
             source.url,

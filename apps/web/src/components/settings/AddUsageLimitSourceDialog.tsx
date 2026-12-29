@@ -1,7 +1,11 @@
 import { secretForUrl } from "@t3tools/client-runtime/secret-request";
 import {
   type UsageSourceKind,
+  savedUsageSourceKind,
+  usageSourceFixedUrl,
   usageSourceId,
+  usageSourceInstances,
+  usageSourceKeyLabel,
   usageSourceKeyNote,
   usageSourceKeyProblem,
   usageSourceName,
@@ -10,7 +14,9 @@ import {
   usageSourceWithUrl,
 } from "@t3tools/client-runtime/usage-sources";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { SecretReference } from "@t3tools/contracts/secretReference";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings, UsageLimitSourceConfig } from "@t3tools/contracts/settings";
 import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import type { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
@@ -29,6 +35,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
@@ -52,12 +59,14 @@ export function UsageLimitSourceDialog({
   environmentId,
   environmentLabel,
   sources,
+  providers,
   onClose,
 }: {
   readonly target: UsageSourceTarget;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly sources: UnifiedSettings["usageLimitSources"];
+  readonly providers: ReadonlyArray<ServerProvider>;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -66,15 +75,20 @@ export function UsageLimitSourceDialog({
   const saveSettings = useSaveEnvironmentSettings(environmentId);
   const secretSources = useSecretSources(environmentId);
   const [label, setLabel] = useState(saved?.source.label ?? "");
-  const [urlDraft, setUrlDraft] = useState(saved?.source.url ?? "");
+  const [urlDraft, setUrlDraft] = useState(saved?.source.url ?? usageSourceFixedUrl(kind) ?? "");
   const [keyDraft, setKeyDraft] = useState<string | SecretReference>(
     isSecretReference(saved?.source.managementKey) ? saved.source.managementKey : "",
+  );
+  const [providerInstanceId, setProviderInstanceId] = useState<ProviderInstanceId | null>(
+    saved?.source.providerInstanceId ?? null,
   );
   const [keyValid, setKeyValid] = useState(true);
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const http = kind === "http";
+  const commandCode = kind === "commandCode";
+  const savedKind = savedUsageSourceKind(kind);
   const url = urlDraft.trim();
   // The live entry: another client can change or remove it while this is open.
   const current =
@@ -85,7 +99,7 @@ export function UsageLimitSourceDialog({
     url,
     typeof keyDraft === "string" ? keyDraft.trim() : keyDraft,
   );
-  const duplicate = usageSourceWithUrl(sources, { kind, url }, saved?.id);
+  const duplicate = usageSourceWithUrl(sources, { kind: savedKind, url }, saved?.id);
   const urlProblem =
     usageSourceUrlProblem(url, m) ?? (duplicate ? usageSourceUrlTaken(duplicate, m) : null);
   const keyProblem = !keyValid
@@ -96,15 +110,16 @@ export function UsageLimitSourceDialog({
     setAttempted(true);
     if (saving || removed || urlProblem !== null || keyProblem !== null) return;
     const source: UsageLimitSourceConfig = {
-      kind,
+      kind: savedKind,
       ...(label.trim() ? { label: label.trim() } : {}),
       url,
       managementKey: key.value,
+      ...(commandCode && providerInstanceId !== null ? { providerInstanceId } : {}),
       enabled: current?.enabled ?? true,
     };
     setSaving(true);
     const done = await saveSettings({
-      usageLimitSources: { [saved?.id ?? usageSourceId(url, sources, kind)]: source },
+      usageLimitSources: { [saved?.id ?? usageSourceId(url, sources, savedKind)]: source },
     });
     setSaving(false);
     if (!done) return;
@@ -117,7 +132,9 @@ export function UsageLimitSourceDialog({
     });
   };
 
-  const keyLabel = http ? gt`Bearer token (optional)` : gt`Management key`;
+  const instances = commandCode ? usageSourceInstances(providers, providerInstanceId) : [];
+  const noInstance = gt({ context: "no agent is picked" })`None`;
+  const keyLabel = usageSourceKeyLabel(kind, m);
   return (
     <Dialog
       open
@@ -130,12 +147,19 @@ export function UsageLimitSourceDialog({
           <DialogTitle>
             {saved !== null
               ? gt`Edit ${{ name: usageSourceName(saved.source) }}`
-              : http
-                ? gt`Add an HTTP quota source`
-                : gt`Add a CLIProxyAPI hub`}
+              : commandCode
+                ? gt`Add Command Code`
+                : http
+                  ? gt`Add an HTTP quota source`
+                  : gt`Add a CLIProxyAPI hub`}
           </DialogTitle>
           <DialogDescription>
-            {http ? (
+            {commandCode ? (
+              <T>
+                Shows the limits of the plan your API key belongs to. <Var>{environmentLabel}</Var>{" "}
+                reads them and stores the key.
+              </T>
+            ) : http ? (
               <T>
                 Shows the limits an endpoint reports. <Var>{environmentLabel}</Var> reads it and
                 stores the token.
@@ -159,26 +183,28 @@ export function UsageLimitSourceDialog({
             }}
           >
             <fieldset disabled={saving} className="contents">
-              <div className="grid gap-1.5">
-                <Label htmlFor="usage-source-url">
-                  {http ? <T>Endpoint URL</T> : <T>Hub URL</T>}
-                </Label>
-                <Input
-                  id="usage-source-url"
-                  dir="ltr"
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={
-                    http ? "https://example.com/quota.json" : "https://hub.example.ts.net:8318"
-                  }
-                  value={urlDraft}
-                  aria-invalid={attempted && urlProblem !== null}
-                  onChange={(event) => setUrlDraft(event.target.value)}
-                  autoFocus
-                />
-                <FieldProblem>{attempted ? urlProblem : null}</FieldProblem>
-              </div>
+              {commandCode ? null : (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="usage-source-url">
+                    {http ? <T>Endpoint URL</T> : <T>Hub URL</T>}
+                  </Label>
+                  <Input
+                    id="usage-source-url"
+                    dir="ltr"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={
+                      http ? "https://example.com/quota.json" : "https://hub.example.ts.net:8318"
+                    }
+                    value={urlDraft}
+                    aria-invalid={attempted && urlProblem !== null}
+                    onChange={(event) => setUrlDraft(event.target.value)}
+                    autoFocus
+                  />
+                  <FieldProblem>{attempted ? urlProblem : null}</FieldProblem>
+                </div>
+              )}
               <div className="grid gap-1.5">
                 <Label htmlFor="usage-source-key">{keyLabel}</Label>
                 <SecretSourceInput
@@ -192,6 +218,7 @@ export function UsageLimitSourceDialog({
                   onChange={(event) => setKeyDraft(event.target.value)}
                   onSecretChange={(secret) => setKeyDraft(secret ?? "")}
                   onValidityChange={setKeyValid}
+                  autoFocus={commandCode}
                 />
                 {attempted && keyProblem !== null ? (
                   <FieldProblem>{keyProblem}</FieldProblem>
@@ -214,8 +241,40 @@ export function UsageLimitSourceDialog({
                   onChange={(event) => setLabel(event.target.value)}
                 />
               </div>
+              {commandCode ? (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="usage-source-instance">
+                    <T>Show in threads of</T>
+                  </Label>
+                  <Select
+                    value={providerInstanceId}
+                    onValueChange={(value) => setProviderInstanceId(value)}
+                  >
+                    <SelectTrigger id="usage-source-instance">
+                      <SelectValue>
+                        {instances.find(({ id }) => id === providerInstanceId)?.name ?? noInstance}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value={null}>{noInstance}</SelectItem>
+                      {instances.map(({ id, name }) => (
+                        <SelectItem key={id} value={id}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    <T>Adds the limits to the thread details of this agent.</T>
+                  </p>
+                </div>
+              ) : null}
               <FieldProblem>
-                {removed ? gt`This usage source no longer exists.` : null}
+                {removed
+                  ? gt`This usage source no longer exists.`
+                  : commandCode && attempted
+                    ? urlProblem
+                    : null}
               </FieldProblem>
             </fieldset>
           </form>

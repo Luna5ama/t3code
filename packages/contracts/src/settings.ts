@@ -1077,6 +1077,8 @@ export type AntigravitySettings = typeof AntigravitySettings.Type;
 export const UsageLimitSourceConfig = Schema.Struct({
   kind: Schema.Literals(["cliproxy", "http"]),
   label: Schema.optional(TrimmedNonEmptyString),
+  /** The instance whose threads show a Command Code source; other sources say so themselves. */
+  providerInstanceId: Schema.optional(ProviderInstanceId),
   url: TrimmedNonEmptyString,
   managementKey: SettingsSecretValue.pipe(
     Schema.withDecodingDefault(Effect.succeed("")),

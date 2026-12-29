@@ -74,6 +74,10 @@ Open **Settings → Providers → Usage sources → Add source → CLIProxyAPI h
 
 If Claude threads run through the hub, also [set it up to keep Claude's prompt cache](./providers-claude.md#openrouter-and-local-routers).
 
+## Connect Command Code
+
+Open **Settings → Providers → Usage sources → Add source → Command Code** (**Add usage source** on mobile) and enter an API key from [Command Code's settings](https://commandcode.ai/settings/keys). **Usage → Limits** then shows the plan's 5-hour, weekly, and monthly limits. Extra credits you bought are not shown. Pick an agent under **Show in threads of** to add the limits to the thread details card of its threads on web and desktop.
+
 ## Connect an HTTP quota source
 
 Open **Settings → Providers → Usage sources → Add source → HTTP quota source** (**Add usage source** on mobile) with a GET endpoint (and optional bearer token) returning:

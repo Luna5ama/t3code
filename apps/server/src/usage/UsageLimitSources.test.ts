@@ -212,6 +212,79 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
   );
 });
 
+it.effect("reads Command Code limits from the routes its CLI uses", () => {
+  const resetAt = Date.parse("2026-12-28T15:00:00.000Z");
+  let status = 200;
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      expect(url.origin).toBe("https://api.commandcode.ai");
+      expect(request.headers.authorization).toBe("Bearer test-key");
+      const bodies: Record<string, unknown> = {
+        "/v1/whoami": { user: { userName: "someone" }, org: { id: "org-1", login: "team" } },
+        "/v1/billing/credits": {
+          credits: { monthlyCredits: 52.5, purchasedCredits: 5, freeCredits: 0 },
+          windowLimits: {
+            limited: true,
+            fiveHour: { used: 5, cap: 20, resetAt },
+            weekly: { used: 60, cap: 50, resetAt: 0 },
+          },
+        },
+        "/v1/billing/subscriptions": {
+          success: true,
+          data: {
+            planId: "individual-goat",
+            status: "active",
+            currentPeriodEnd: "2027-01-10T00:00:00.000Z",
+          },
+        },
+      };
+      if (url.pathname !== "/v1/whoami") expect(url.searchParams.get("orgId")).toBe("org-1");
+      return HttpClientResponse.fromWeb(request, Response.json(bodies[url.pathname], { status }));
+    }),
+  );
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    const [snapshot] = yield* sources.current;
+    expect(snapshot?.quotaAccounts?.[0]?.windows[1]?.resetsAt).toBeUndefined();
+    expect(snapshot).toMatchObject({
+      kind: "http",
+      label: "Command Code",
+      quotaAccounts: [
+        {
+          label: "Command Code GOAT",
+          providerInstanceId: "dsh",
+          windows: [
+            { id: "five_hour", usedPercent: 25, resetsAt: "2026-12-28T15:00:00.000Z" },
+            { id: "weekly", usedPercent: 100 },
+            { id: "monthly", usedPercent: 25, resetsAt: "2027-01-10T00:00:00.000Z" },
+          ],
+        },
+      ],
+    });
+    status = 401;
+    yield* sources.refresh;
+    expect((yield* sources.current)[0]?.error).toBe("Command Code rejected the API key.");
+  }).pipe(
+    Effect.provide(
+      layerUsageTestEnv(
+        {
+          usageLimitSources: {
+            [UsageLimitSourceId.make("command-code")]: {
+              kind: "http",
+              url: "https://api.commandcode.ai",
+              managementKey: "test-key",
+              providerInstanceId: ProviderInstanceId.make("dsh"),
+              enabled: true,
+            },
+          },
+        },
+        client,
+      ),
+    ),
+  );
+});
+
 const countHttpQuotaReadsAfterProfileSwitch = (
   from: "performance" | "battery-saver",
   to: "performance" | "battery-saver",

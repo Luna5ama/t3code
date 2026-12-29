@@ -14,7 +14,7 @@ import {
 import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
 import type { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
-import { hubRoutes, windowLimitsModel } from "@t3tools/shared/usageLimits";
+import { hubRoutes, isCommandCodeSource, windowLimitsModel } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -38,6 +38,7 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import { readCommandCodeQuota } from "./commandCodeQuota.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
 const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
@@ -80,6 +81,7 @@ export class UsageLimitSources extends Context.Service<
 
 function sourceLabel(id: string, config: UsageLimitSourceConfig): string {
   if (config.label) return config.label;
+  if (isCommandCodeSource(config)) return "Command Code";
   const fallback = id.trim() || "Usage limit source";
   try {
     return new URL(config.url).host || fallback;
@@ -172,8 +174,8 @@ function missingManagementKey(config: UsageLimitSourceConfig): string {
     : "Could not read the management key from its secret provider.";
 }
 
-// Each hub read makes management calls for every account, so minute-long health checks read it less often.
-const HUB_AUTOMATIC_READ_INTERVAL_MS = 5 * 60_000;
+// Hub and Command Code reads make several calls each, so minute-long health checks read them less often.
+const MULTI_CALL_AUTOMATIC_READ_INTERVAL_MS = 5 * 60_000;
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -222,6 +224,26 @@ export const make = Effect.gen(function* () {
       checkedAt,
     } as const;
     const managementKey = yield* readManagementKey(config);
+    if (isCommandCodeSource(config)) {
+      if (!managementKey) {
+        return { ...base, accounts: [], error: "Could not read the Command Code API key." };
+      }
+      const account = yield* readCommandCodeQuota(http, managementKey).pipe(Effect.result);
+      if (account._tag === "Failure") {
+        yield* Effect.logDebug("command code quota read failed", { id, cause: account.failure });
+        return { ...base, accounts: [], error: account.failure.detail };
+      }
+      return {
+        ...base,
+        accounts: [],
+        quotaAccounts: [
+          {
+            ...account.success,
+            ...(config.providerInstanceId ? { providerInstanceId: config.providerInstanceId } : {}),
+          },
+        ],
+      };
+    }
     if (config.kind === "http") {
       if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
         return { ...base, accounts: [], error: "Invalid HTTP quota source URL." };
@@ -292,10 +314,10 @@ export const make = Effect.gen(function* () {
         entries,
         ([id, config]) => {
           const last =
-            automatic && config.kind === "cliproxy"
+            automatic && (config.kind === "cliproxy" || isCommandCodeSource(config))
               ? previous.find((source) => source.id === id)
               : undefined;
-          return last && now - Date.parse(last.checkedAt) < HUB_AUTOMATIC_READ_INTERVAL_MS
+          return last && now - Date.parse(last.checkedAt) < MULTI_CALL_AUTOMATIC_READ_INTERVAL_MS
             ? Effect.succeed(last)
             : readSource(id as UsageLimitSourceId, config);
         },

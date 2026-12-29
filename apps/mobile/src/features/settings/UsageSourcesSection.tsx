@@ -8,6 +8,9 @@ import {
   toggleUsageSourceEnvironment,
   type UsageSourceForm,
   usageSourceForm,
+  USAGE_SOURCE_KINDS,
+  usageSourceFixedUrl,
+  usageSourceKeyLabel,
   usageSourceKindLabel,
   usageSourceLock,
   type UsageSourceRow,
@@ -110,11 +113,16 @@ export function UsageSourceSheet(props: {
   const [form, setForm] = useState(() => usageSourceForm(environments, editing));
   const [closed, setClosed] = useState(false);
   const scroll = useRef<SheetFormHandle | null>(null);
-  const { targets, secretSources, problems, storedKey, keyNote, source } = usageSourceView(
-    form,
-    environments,
-    m,
-  );
+  const {
+    targets,
+    secretSources,
+    problems,
+    storedKey,
+    keyNote,
+    source,
+    instances,
+    providerInstanceId,
+  } = usageSourceView(form, environments, m);
   const { fixed } = targets;
   const saving = form.choice.saving.size > 0;
   // A save whose reply was lost completes when its environment reconnects and reports the source.
@@ -200,12 +208,14 @@ export function UsageSourceSheet(props: {
             title={gt`Type`}
             separated
             footer={
-              http
-                ? gt`Reads an endpoint the environment can reach.`
-                : gt`Shows every account the hub pools.`
+              form.kind === "commandCode"
+                ? gt`Shows the limits of the plan your API key belongs to.`
+                : http
+                  ? gt`Reads an endpoint the environment can reach.`
+                  : gt`Shows every account the hub pools.`
             }
           >
-            {(["cliproxy", "http"] as const).map((kind) => (
+            {USAGE_SOURCE_KINDS.map((kind) => (
               <ListChoiceRow
                 key={kind}
                 label={usageSourceKindLabel(kind, m)}
@@ -217,15 +227,17 @@ export function UsageSourceSheet(props: {
           </ListSection>
         ) : null}
         <ListSection separated problem={form.attempted ? problems.get("url") : undefined}>
-          <ListInputRow
-            label={gt`URL`}
-            accessibilityLabel={http ? gt`Endpoint URL` : gt`Hub URL`}
-            keyboard="url"
-            placeholder="https://hub.example.ts.net:8318"
-            value={form.url}
-            disabled={fixed}
-            onChangeText={(url) => change({ url })}
-          />
+          {usageSourceFixedUrl(form.kind) !== null ? null : (
+            <ListInputRow
+              label={gt`URL`}
+              accessibilityLabel={http ? gt`Endpoint URL` : gt`Hub URL`}
+              keyboard="url"
+              placeholder="https://hub.example.ts.net:8318"
+              value={form.url}
+              disabled={fixed}
+              onChangeText={(url) => change({ url })}
+            />
+          )}
           <ListInputRow
             label={gt`Name`}
             accessibilityLabel={gt`Name (optional)`}
@@ -236,9 +248,9 @@ export function UsageSourceSheet(props: {
           />
         </ListSection>
         <SecretValueSections
-          title={http ? gt`Bearer token (optional)` : gt`Management key`}
+          title={usageSourceKeyLabel(form.kind, m)}
           setting={{
-            label: http ? gt`Bearer token (optional)` : gt`Management key`,
+            label: usageSourceKeyLabel(form.kind, m),
             description: keyNote ?? gt`Stored on the environment and never returned to the app.`,
             placeholder: undefined,
             secret: true,
@@ -250,6 +262,25 @@ export function UsageSourceSheet(props: {
           saving={fixed}
           onChange={(key) => change({ key })}
         />
+        {instances.length > 0 ? (
+          <ListSection
+            title={gt`Show in threads of`}
+            separated
+            footer={gt`Adds the limits to the thread details of this agent on web and desktop.`}
+          >
+            {[{ id: null, name: gt({ context: "no agent is picked" })`None` }, ...instances].map(
+              ({ id, name }) => (
+                <ListChoiceRow
+                  key={id ?? ""}
+                  label={name}
+                  selected={providerInstanceId === id}
+                  disabled={fixed}
+                  onPress={() => change({ providerInstanceId: id })}
+                />
+              ),
+            )}
+          </ListSection>
+        ) : null}
       </SheetFormScrollView>
     </Sheet>
   );
