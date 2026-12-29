@@ -1384,6 +1384,80 @@ it.effect("start and send can leave the thread to settle once their turn ends", 
   }).pipe(Effect.scoped, Effect.provide(organizeLayer)),
 );
 
+it.effect("group moves a thread only out of the groups --from names", () =>
+  Effect.gen(function* () {
+    const coordination = { id: "coordination", name: "Coordination" };
+    const owners = {
+      id: "owners",
+      name: "Owners",
+      icon: { kind: "lucide", name: "hammer", color: "emerald" },
+    };
+    let group: unknown = coordination;
+    let refuseOwners = false;
+    const { calls, run } = yield* scriptedThreadTools((tool, args) => {
+      if (tool === "t3_thread_group") {
+        if (refuseOwners && (args.group as typeof owners | undefined)?.id === "owners") {
+          return Effect.succeed({ isError: true, content: [{ type: "text", text: "refused" }] });
+        }
+        group = args.group;
+        return Effect.succeed({ structuredContent: { sequence: 3 } });
+      }
+      return Effect.succeed({
+        structuredContent: {
+          thread: { ...threadDetail, ...(group ? { group } : {}) },
+          recentRuns: [],
+          items: [],
+          nextPosition: null,
+          hasMore: false,
+        },
+      });
+    });
+    const toOwners = (...from: ReadonlyArray<string>) =>
+      run([
+        "group",
+        threadId,
+        "--id",
+        "owners",
+        "--name",
+        "Owners",
+        "--icon",
+        "hammer",
+        "--color",
+        "emerald",
+        "--json",
+        ...from.flatMap((id) => ["--from", id]),
+      ]);
+    const printed = Effect.map(TestConsole.logLines, (lines) => JSON.parse(String(lines.at(-1))));
+    const writes = () =>
+      calls
+        .splice(0)
+        .filter((call) => call.tool === "t3_thread_group")
+        .map((call) => call.args);
+
+    yield* toOwners("other");
+    assert.deepStrictEqual(yield* printed, { threadId, group: coordination, changed: false });
+    assert.deepStrictEqual(writes(), []);
+
+    refuseOwners = true;
+    yield* toOwners("coordination").pipe(Effect.flip);
+    assert.deepStrictEqual(group, coordination);
+    refuseOwners = false;
+    writes();
+
+    yield* toOwners("coordination");
+    assert.deepStrictEqual(yield* printed, { threadId, group: owners, changed: true });
+    assert.deepStrictEqual(writes(), [
+      { threadId, action: "ungroup" },
+      { threadId, action: "group", group: owners },
+    ]);
+
+    yield* toOwners("coordination");
+    assert.deepStrictEqual(writes(), []);
+    yield* run(["ungroup", threadId]);
+    assert.strictEqual(group, undefined);
+  }).pipe(Effect.scoped, Effect.provide(organizeLayer)),
+);
+
 it.effect("organize commands map to t3_thread_organize and report the thread's state", () =>
   Effect.gen(function* () {
     const { calls, run } = yield* scriptedThreadTools((tool, args) => {

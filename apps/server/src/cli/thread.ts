@@ -10,6 +10,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { sameThreadGroup, ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
@@ -23,7 +24,7 @@ import {
   type OrchestratorMcpThreadStatus,
   type OrchestratorMcpThreadTimelineItem,
 } from "@t3tools/contracts/orchestratorMcp";
-import { ProjectTrackedFolders } from "@t3tools/contracts/project";
+import { ProjectIconColor, ProjectTrackedFolders } from "@t3tools/contracts/project";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
@@ -1639,6 +1640,113 @@ const threadSnoozeCommand = Command.make("snooze", {
   ),
 );
 
+const decodeThreadGroup = Schema.decodeUnknownEffect(ThreadGroup);
+
+const readThreadGroup = (tools: ThreadTools, threadId: ThreadId) =>
+  tools
+    .call("t3_thread_read", { threadId, limit: 1, runLimit: 1 }, OrchestratorMcpThreadReadResult)
+    .pipe(Effect.map(({ thread }) => thread.group));
+
+const setThreadGroup = (tools: ThreadTools, threadId: ThreadId, group: ThreadGroup | undefined) =>
+  tools.call(
+    "t3_thread_group",
+    group ? { threadId, action: "group", group } : { threadId, action: "ungroup" },
+    Schema.Struct({}),
+  );
+
+const threadGroupCommand = Command.make("group", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  id: Flag.String("id").pipe(
+    Flag.withDescription("Group id. Threads with the same id form one group."),
+  ),
+  name: Flag.String("name").pipe(Flag.withDescription("Group name.")),
+  icon: Flag.String("icon").pipe(
+    Flag.withDescription("Lucide icon name, such as hammer. Pass with --color."),
+    Flag.optional,
+  ),
+  color: Flag.Literals("color", ProjectIconColor.literals).pipe(
+    Flag.withDescription("Icon color. Pass with --icon."),
+    Flag.optional,
+  ),
+  from: Flag.String("from").pipe(
+    Flag.withDescription(
+      "Also move the thread out of the group with this id. A thread in any other group stays there. Repeat for more.",
+    ),
+    Flag.atLeast(0),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Put a thread in a group. Needs Labs, Thread groups. A grouped thread moves only with --from.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      if (Option.isSome(flags.icon) !== Option.isSome(flags.color)) {
+        return yield* new ThreadUsageError({ detail: "Pass --icon and --color together." });
+      }
+      const target = yield* decodeThreadGroup({
+        id: flags.id,
+        name: flags.name,
+        ...(Option.isSome(flags.icon) && Option.isSome(flags.color)
+          ? { icon: { kind: "lucide", name: flags.icon.value, color: flags.color.value } }
+          : {}),
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ThreadUsageError({ detail: "The group id, name or icon is not valid.", cause }),
+        ),
+      );
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.thread.group")(function* (tools) {
+          const current = yield* readThreadGroup(tools, threadId);
+          const elsewhere = current !== undefined && current.id !== target.id;
+          const report = (group: ThreadGroup, changed: boolean) =>
+            flags.json
+              ? printJson({ threadId, group, changed })
+              : Console.log(`${changed ? "Moved to" : "Left in"} "${group.name}".`);
+          if (elsewhere && flags.from.length > 0 && !flags.from.includes(current.id)) {
+            return yield* report(current, false);
+          }
+          const icon = target.icon ?? (elsewhere ? undefined : current?.icon);
+          const group = { ...target, ...(icon ? { icon } : {}) };
+          if (sameThreadGroup(current, group)) return yield* report(group, false);
+          const leaves = elsewhere && flags.from.includes(current.id);
+          if (leaves) yield* setThreadGroup(tools, threadId, undefined);
+          yield* setThreadGroup(tools, threadId, group).pipe(
+            Effect.tapError(() =>
+              leaves ? setThreadGroup(tools, threadId, current).pipe(Effect.ignore) : Effect.void,
+            ),
+          );
+          yield* report(group, true);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const threadUngroupCommand = Command.make("ungroup", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Take a thread out of its group."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.thread.ungroup")(function* (tools) {
+          yield* setThreadGroup(tools, threadId, undefined);
+          yield* flags.json ? printJson({ threadId, group: null }) : Console.log("Ungrouped.");
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 const ThreadConfiguration = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelection });
 const ThreadConfigured = Schema.Struct({ sequence: NonNegativeInt });
 
@@ -1700,6 +1808,8 @@ export const threadCommand = Command.make("thread").pipe(
     threadShowCommand,
     ...organizeCommands,
     threadSnoozeCommand,
+    threadGroupCommand,
+    threadUngroupCommand,
     threadConfigureCommand,
   ]),
 );
