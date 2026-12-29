@@ -10,8 +10,7 @@ import type {
   ServerProviderResetCredits,
 } from "@t3tools/contracts/providerUsageLimits";
 import {
-  collectLimitAccounts,
-  collectLimitPools,
+  findLimitWindow,
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
@@ -182,14 +181,9 @@ export function UsageAccountScreen() {
     presentations,
     environmentIds === null ? null : new Set(environmentIds.map((id) => EnvironmentId.make(id))),
   );
-  const accounts = collectLimitAccounts(selected);
-  const account = accounts.find((candidate) => candidate.key === accountKey);
-  const pool = collectLimitPools(accounts, now)
-    .find((candidate) => candidate.driver === account?.driver)
-    ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
-  const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
+  const { account, window, reset } =
+    findLimitWindow(selected, { accountKey, windowId, windowKind }, now) ?? {};
   const evenPace = window ? paceRemainingPercent(window, now) : null;
-  const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
 
   return (
     <ScrollPage

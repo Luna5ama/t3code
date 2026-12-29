@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   UsageLimitsReport,
   ProviderConsumeResetCreditInput,
@@ -434,14 +434,80 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
       sources.set(key, { source: freshest, environmentLabels });
     }
   }
-  return [...sources].map(([key, { source, environmentLabels }]) => ({
-    ...source,
-    key,
-    label:
-      presentations.size > 1 && environmentLabels.size === 1
-        ? `${[...environmentLabels][0]} · ${source.label}`
-        : source.label,
-  }));
+  return [...sources].map(([key, { source, environmentLabels }]) => {
+    const environment =
+      presentations.size > 1 && environmentLabels.size === 1 ? [...environmentLabels] : [];
+    return {
+      ...source,
+      key,
+      label: [...environment, source.label].join(" · "),
+      quotaAccounts: source.quotaAccounts?.map((account) => ({
+        ...account,
+        title: [
+          ...environment,
+          ...(account.label.startsWith(source.label) ? [] : [source.label]),
+          account.label,
+        ].join(" · "),
+      })),
+    };
+  });
+}
+
+// Quota accounts belong to no agent. Each gets its own pool, so this never groups or styles them.
+const HTTP_QUOTA_DRIVER = ProviderDriverKind.make("httpQuota");
+
+/** HTTP quota accounts as pools of one, so clients draw them with the bars agents' limits use. */
+export function collectHttpQuotaPools(
+  presentations: LimitPresentations,
+  now: number,
+): ReadonlyArray<{ readonly key: string; readonly title: string; readonly pool: LimitPool }> {
+  return collectHttpQuotaSources(presentations).flatMap((source) =>
+    (source.quotaAccounts ?? []).flatMap(({ id, title, windows }) => {
+      const key = `${source.key}:${id}`;
+      const account: LimitAccount = {
+        key,
+        driver: HTTP_QUOTA_DRIVER,
+        displayName: title,
+        email: undefined,
+        plan: undefined,
+        accentColor: undefined,
+        environments: [],
+        sourceLabel: source.label,
+        redeem: null,
+        limits: { checkedAt: source.checkedAt, windows },
+      };
+      return collectLimitPools([account], now).map((pool) => ({ key, title, pool }));
+    }),
+  );
+}
+
+/** The account and window a client opened from any bar, or undefined once they stop reporting. */
+export function findLimitWindow(
+  presentations: LimitPresentations,
+  target: {
+    readonly accountKey: string;
+    readonly windowId: string;
+    readonly windowKind: LimitPoolWindow["kind"];
+  },
+  now: number,
+) {
+  const pools = [
+    ...collectLimitPools(collectLimitAccounts(presentations), now),
+    ...collectHttpQuotaPools(presentations, now).map(({ pool }) => pool),
+  ];
+  for (const pool of pools) {
+    const window = pool.windows.find(
+      ({ id, kind }) => id === target.windowId && kind === target.windowKind,
+    );
+    const member = window?.members.find(({ account }) => account.key === target.accountKey);
+    if (window && member) {
+      return {
+        ...member,
+        reset: window.resets.find((reset) => reset.member === member),
+      };
+    }
+  }
+  return undefined;
 }
 
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {

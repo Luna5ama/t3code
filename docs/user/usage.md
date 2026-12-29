@@ -96,7 +96,8 @@ Open **Settings → Providers → Usage sources → Add source → HTTP quota so
           "kind": "monthly",
           "label": "Monthly budget",
           "usedPercent": 35,
-          "resetsAt": "2026-12-01T00:00:00Z"
+          "resetsAt": "2026-12-01T00:00:00Z",
+          "windowDurationMins": 43200
         }
       ]
     }
@@ -104,4 +105,4 @@ Open **Settings → Providers → Usage sources → Add source → HTTP quota so
 }
 ```
 
-`kind` is `session`, `weekly`, `monthly`, or `other`. Setting `providerInstanceId` binds the quota windows to that instance's thread details card.
+`kind` is `session`, `weekly`, `monthly`, or `other`. `windowDurationMins` is optional and adds the even-pace mark to the bar. Setting `providerInstanceId` binds the quota windows to that instance's thread details card.

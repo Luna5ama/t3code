@@ -257,7 +257,12 @@ it.effect("reads Command Code limits from the routes its CLI uses", () => {
           windows: [
             { id: "five_hour", usedPercent: 25, resetsAt: "2026-12-28T15:00:00.000Z" },
             { id: "weekly", usedPercent: 100 },
-            { id: "monthly", usedPercent: 25, resetsAt: "2027-01-10T00:00:00.000Z" },
+            {
+              id: "monthly",
+              usedPercent: 25,
+              resetsAt: "2027-01-10T00:00:00.000Z",
+              windowDurationMins: 31 * 24 * 60,
+            },
           ],
         },
       ],

@@ -5,10 +5,11 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
-  collectHttpQuotaSources,
+  collectHttpQuotaPools,
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  findLimitWindow,
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
@@ -571,7 +572,6 @@ export function UsageLimitsSection({
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly wide?: boolean;
 }) {
-  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const presentations = useAtomValueWhileVisible(
     environmentPresentations.presentationsWithProvidersAtom,
     use(NativeWorkspaceTabActivityContext)?.active ?? true,
@@ -581,7 +581,11 @@ export function UsageLimitsSection({
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
-  const quotaSources = collectHttpQuotaSources(selected);
+  const quotaPools = collectHttpQuotaPools(selected, now);
+  const cards = [
+    ...pools.map((pool) => ({ key: pool.driver, title: undefined, pool })),
+    ...quotaPools,
+  ];
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
@@ -593,42 +597,17 @@ export function UsageLimitsSection({
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
-      quotaSources.length === 0 ? (
+      quotaPools.length === 0 ? (
         <Text className="py-12 text-center text-base text-foreground-muted">
           {selected.size === 0
             ? gt`Select an environment to see limits.`
             : gt`No provider on the selected environments reports subscription limits.`}
         </Text>
       ) : null}
-      {quotaSources.map((source) => (
-        <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
-          <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
-          {source.quotaAccounts?.map((account) => (
-            <View key={account.id} className="gap-1">
-              <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
-              {account.windows.map((window) => {
-                const remaining = remainingPercent(window);
-                const reset = resetLabels(window, now, m);
-                return (
-                  <View key={window.id} className="flex-row justify-between gap-3">
-                    <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
-                    <Text className="text-sm text-foreground-muted">
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
-                      {reset ? ` · ${reset.compact}` : ""}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-      ))}
-      {pools.map((pool) => {
+      {cards.map(({ key, title, pool }) => {
         const windows = displayLimitWindows(pool);
         const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
-        const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
+        const provider = title ?? providerClients.get(pool.driver)?.label ?? pool.driver;
         const account = single && accountName(single, m);
         const count = single?.limits.resetCredits?.availableCount ?? 0;
         const credits =
@@ -640,7 +619,11 @@ export function UsageLimitsSection({
           .join(", ");
         const heading = (
           <View className="min-w-0 grow shrink flex-row items-center gap-2">
-            <ProviderIcon provider={pool.driver} size={20} />
+            {title === undefined ? (
+              <ProviderIcon provider={pool.driver} size={20} />
+            ) : (
+              <SymbolView name="chart.bar.xaxis" size={20} tintColorClassName="accent-icon" />
+            )}
             <View className="min-w-0 flex-1">
               <Text className="text-base font-t3-medium text-foreground">{provider}</Text>
               {account && account !== provider ? (
@@ -664,10 +647,7 @@ export function UsageLimitsSection({
         }));
         const inlineHeading = rows.length === 1 && rows[0]?.details?.label === null;
         return (
-          <View
-            key={pool.driver}
-            className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
-          >
+          <View key={key} className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4">
             {inlineHeading ? null : heading}
             {rows.map(({ window, details }) => (
               <PoolWindowRow
@@ -761,14 +741,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
     selectedIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedIds.has(id)));
-  const accounts = collectLimitAccounts(selected);
-  const account = accounts.find((candidate) => candidate.key === accountKey);
-  const pool = collectLimitPools(accounts, now)
-    .find((candidate) => candidate.driver === account?.driver)
-    ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
-  const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
+  const { account, window, reset } =
+    findLimitWindow(selected, { accountKey, windowId, windowKind }, now) ?? {};
   const evenPace = window ? paceRemainingPercent(window, now) : null;
-  const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
   return (
@@ -786,7 +761,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
           <>
             <View className="gap-2">
               <View className="flex-row items-center gap-2">
-                <ProviderIcon provider={account.driver} size={24} />
+                {providerClients.get(account.driver) ? (
+                  <ProviderIcon provider={account.driver} size={24} />
+                ) : null}
                 <Text className="flex-1 text-xl font-t3-bold text-foreground">
                   {account.displayName ??
                     providerClients.get(account.driver)?.label ??

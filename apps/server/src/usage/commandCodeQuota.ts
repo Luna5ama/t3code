@@ -82,6 +82,16 @@ const quotaError = (cause: unknown) => {
 const isoTime = (value: number | string | null | undefined) =>
   !value ? undefined : Option.getOrUndefined(Option.map(DateTime.make(value), DateTime.formatIso));
 
+/** Minutes in the calendar month that ends at this time. */
+const monthBefore = (periodEnd: string | null | undefined) =>
+  Option.getOrUndefined(
+    Option.map(DateTime.make(periodEnd ?? ""), (end) =>
+      Math.round(
+        (end.epochMilliseconds - DateTime.subtract(end, { months: 1 }).epochMilliseconds) / 60_000,
+      ),
+    ),
+  );
+
 /** Reads the limits of the account an API key belongs to. The key only ever goes to Command Code. */
 export const readCommandCodeQuota = Effect.fn("readCommandCodeQuota")(
   function* (http: HttpClient.HttpClient, apiKey: string) {
@@ -119,7 +129,7 @@ export const readCommandCodeQuota = Effect.fn("readCommandCodeQuota")(
     const plan = PLANS.find(({ id }) => planId?.startsWith(id));
     const windows: Array<(typeof HttpQuotaAccount.Type)["windows"][number]> = [];
     const addWindow = (
-      window: Pick<(typeof windows)[number], "id" | "kind" | "label">,
+      window: Pick<(typeof windows)[number], "id" | "kind" | "label" | "windowDurationMins">,
       used: number,
       cap: number,
       reset: number | string | null | undefined,
@@ -136,7 +146,7 @@ export const readCommandCodeQuota = Effect.fn("readCommandCodeQuota")(
       const { fiveHour, weekly } = windowLimits;
       if (fiveHour) {
         addWindow(
-          { id: "five_hour", kind: "session", label: "5-hour" },
+          { id: "five_hour", kind: "session", label: "Session", windowDurationMins: 5 * 60 },
           fiveHour.used,
           fiveHour.cap,
           fiveHour.resetAt,
@@ -144,7 +154,7 @@ export const readCommandCodeQuota = Effect.fn("readCommandCodeQuota")(
       }
       if (weekly) {
         addWindow(
-          { id: "weekly", kind: "weekly", label: "Weekly" },
+          { id: "weekly", kind: "weekly", label: "Weekly", windowDurationMins: 7 * 24 * 60 },
           weekly.used,
           weekly.cap,
           weekly.resetAt,
@@ -155,7 +165,12 @@ export const readCommandCodeQuota = Effect.fn("readCommandCodeQuota")(
       const left = Math.max(0, credits.monthlyCredits);
       const granted = Math.max(plan.monthlyCredits, left);
       addWindow(
-        { id: "monthly", kind: "monthly", label: "Monthly" },
+        {
+          id: "monthly",
+          kind: "monthly",
+          label: "Monthly",
+          windowDurationMins: monthBefore(subscription.currentPeriodEnd),
+        },
         granted - left,
         granted,
         subscription.currentPeriodEnd,

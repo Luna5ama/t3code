@@ -12,11 +12,13 @@ import {
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
+  collectHttpQuotaPools,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  findLimitWindow,
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
@@ -669,6 +671,14 @@ describe("pools", () => {
     const sources = collectHttpQuotaSources(input);
     expect(sources.map((quotaSource) => quotaSource.label)).toEqual(labels);
     expect(sources.at(-1)?.quotaAccounts?.[0]?.label).toBe("2026-09-03T11:30:00.000Z");
+    const pools = collectHttpQuotaPools(input, now);
+    expect(pools.map(({ title }) => title)).toEqual(
+      sources.map(
+        (quotaSource) => `${quotaSource.label} · ${quotaSource.quotaAccounts?.[0]?.label}`,
+      ),
+    );
+    const target = { accountKey: pools.at(-1)!.key, windowId: window.id, windowKind: window.kind };
+    expect(findLimitWindow(input, target, now)?.window).toEqual(window);
   });
 
   it("names a failed account of a hub shared by two environments once", () => {
